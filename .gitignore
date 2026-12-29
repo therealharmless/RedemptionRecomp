@@ -1,0 +1,17 @@
+# Private disc dump, game files, reference clone, and downloaded tools.
+private/
+reference/
+tools/llvm/
+tools/ninja/
+tools/rexglue-sdk/
+
+# Game files, generated code, build output, logs, and title updates.
+boot-test/assets/
+boot-test/generated/
+boot-test/out/
+boot-test/logs/
+boot-test/title-update/
+*.xex
+*.xexp
+*.iso
+*.rpf

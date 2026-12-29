@@ -1,0 +1,10 @@
+# Game files, generated code, build output, and logs stay private.
+assets/
+generated/
+out/
+logs/
+title-update/
+*.xex
+*.xexp
+*.iso
+*.rpf
