@@ -62,11 +62,13 @@ only RelWithDebInfo and Debug builds can collect the town counters.
   the next vsync step (about 30 FPS), so the mean is below 60 on busy frames.
 - Audio output was confirmed by loopback capture only; listening with human ears
   was not checked.
-- The full CMake flow of `tools/build_xenos_patch.ps1` was not run end to end
-  here because the complete SDK submodule set was not downloaded. The patch
-  applied cleanly to ReXGlue v0.16.1 source, `-CheckOnly` runs, and the Release
-  module was built from the patched sources with equivalent Release flags, the
-  Windows SDK shaders, and the stock SDK libraries.
+- `tools/build_xenos_patch.ps1` needs a full ReXGlue v0.16.1 checkout with all
+  submodules and a Windows 10/11 SDK (the script finds `fxc.exe` itself when it
+  is not on PATH). A follow-up check on `main` ran the helper end to end against
+  ReXGlue v0.16.1 with all submodules: patch apply, SDK configure, the
+  `rexgpu-xenos-d3d12` Release build, and the DLL copy all passed. The `v1.0.0`
+  tag source archive keeps the earlier script revision; use `main` for the
+  fixed helper.
 
 ## Build and run
 

@@ -71,7 +71,7 @@ To build the patched DLL from a full ReXGlue v0.16.1 source checkout:
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\build_xenos_patch.ps1 -SdkSource C:\src\rexglue-sdk
 ```
 
-The SDK checkout must have all Git submodules initialized (`git -C <sdk> submodule update --init --recursive`). The helper applies the patch when needed, configures the SDK `win-amd64` preset, builds the `rexgpu-xenos-d3d12` target, and copies the DLL into `boot-test\out\build\win-amd64\Release\`. Add `-Config RelWithDebInfo` for the RelWithDebInfo build, `-TargetDir` for another output folder, or `-CheckOnly` to check the source, patch, submodules, and tools without building. It does not modify `tools\rexglue-sdk`.
+The SDK checkout must have all Git submodules initialized (`git -C <sdk> submodule update --init --recursive`). The helper applies the patch when needed, configures the SDK `win-amd64` preset, builds the `rexgpu-xenos-d3d12` target, and copies the DLL into `boot-test\out\build\win-amd64\Release\`. Add `-Config RelWithDebInfo` for the RelWithDebInfo build, `-TargetDir` for another output folder, or `-CheckOnly` to check the source, patch, submodules, and tools without building. It does not modify `tools\rexglue-sdk`. The helper was verified end to end against a full ReXGlue v0.16.1 checkout with all submodules.
 
 ## Run
 

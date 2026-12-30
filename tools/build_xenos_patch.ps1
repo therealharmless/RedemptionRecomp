@@ -64,6 +64,37 @@ function Resolve-FullPath([string]$Path) {
     return [System.IO.Path]::GetFullPath((Join-Path (Get-Location).Path $Path))
 }
 
+# Windows PowerShell turns native stderr into errors. These helpers keep
+# expected stderr output (for example a failed git apply --check) non-terminating
+# and let the caller test the exit code.
+function Invoke-NativeCapture {
+    param([string]$FilePath, [string[]]$Arguments)
+    $previous = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+        $lines = @(& $FilePath @Arguments 2>&1 | ForEach-Object { "$_" })
+        $code = $LASTEXITCODE
+    }
+    finally {
+        $ErrorActionPreference = $previous
+    }
+    return [pscustomobject]@{ ExitCode = $code; Output = $lines }
+}
+
+function Invoke-NativeStream {
+    param([string]$FilePath, [string[]]$Arguments)
+    $previous = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+        & $FilePath @Arguments 2>&1 | ForEach-Object { Write-Host "$_" }
+        $code = $LASTEXITCODE
+    }
+    finally {
+        $ErrorActionPreference = $previous
+    }
+    return $code
+}
+
 $RepoRoot = Split-Path -Parent $PSScriptRoot
 $PatchFile = Join-Path $RepoRoot "patches\rexglue-sdk-0.16.1-rdr1-xenos-opt.patch"
 $SdkSource = Resolve-FullPath $SdkSource
@@ -89,11 +120,11 @@ if (-not $git) {
 }
 
 $missingSubmodules = @()
-$submoduleStatus = & git -C $SdkSource submodule status 2>$null
-if ($LASTEXITCODE -ne 0) {
-    Stop-WithError "git submodule status failed in $SdkSource"
+$submoduleStatus = Invoke-NativeCapture -FilePath "git" -Arguments @("-C", $SdkSource, "submodule", "status")
+if ($submoduleStatus.ExitCode -ne 0) {
+    Stop-WithError ("git submodule status failed in ${SdkSource}: " + ($submoduleStatus.Output -join " "))
 }
-foreach ($line in $submoduleStatus) {
+foreach ($line in $submoduleStatus.Output) {
     if ($line -match "^\s*-\S+\s+(\S+)") {
         $missingSubmodules += $Matches[1]
     }
@@ -104,20 +135,20 @@ if ($missingSubmodules.Count -gt 0) {
 }
 
 if (-not $SkipPatch) {
-    & git -C $SdkSource apply --reverse --check $PatchFile 2>$null | Out-Null
-    $alreadyApplied = ($LASTEXITCODE -eq 0)
+    $reverseCheck = Invoke-NativeCapture -FilePath "git" -Arguments @("-C", $SdkSource, "apply", "--reverse", "--check", $PatchFile)
+    $alreadyApplied = ($reverseCheck.ExitCode -eq 0)
     if ($alreadyApplied) {
         Write-Host "Patch is already applied: $PatchFile"
     }
     else {
-        & git -C $SdkSource apply --check $PatchFile
-        if ($LASTEXITCODE -ne 0) {
-            Stop-WithError "The patch does not apply cleanly to $SdkSource. Use a clean ReXGlue v0.16.1 checkout."
+        $forwardCheck = Invoke-NativeCapture -FilePath "git" -Arguments @("-C", $SdkSource, "apply", "--check", $PatchFile)
+        if ($forwardCheck.ExitCode -ne 0) {
+            Stop-WithError ("The patch does not apply cleanly to $SdkSource. Use a clean ReXGlue v0.16.1 checkout. " + ($forwardCheck.Output -join " "))
         }
         if (-not $CheckOnly) {
-            & git -C $SdkSource apply $PatchFile
-            if ($LASTEXITCODE -ne 0) {
-                Stop-WithError "git apply failed."
+            $applyResult = Invoke-NativeCapture -FilePath "git" -Arguments @("-C", $SdkSource, "apply", $PatchFile)
+            if ($applyResult.ExitCode -ne 0) {
+                Stop-WithError ("git apply failed: " + ($applyResult.Output -join " "))
             }
             Write-Host "Applied patch: $PatchFile"
         }
@@ -143,6 +174,49 @@ foreach ($tool in @("cmake", "clang", "clang++")) {
     }
 }
 
+# The D3D12 target needs fxc.exe from a Windows 10/11 SDK. A normal PowerShell
+# session does not always have the SDK tools folder on PATH.
+if (-not (Get-Command fxc.exe -ErrorAction SilentlyContinue)) {
+    $kitsRoots = @()
+    foreach ($key in @("HKLM:\SOFTWARE\Microsoft\Windows Kits\Installed Roots", "HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows Kits\Installed Roots")) {
+        $props = Get-ItemProperty -LiteralPath $key -ErrorAction SilentlyContinue
+        if ($props -and ($props.PSObject.Properties.Name -contains "KitsRoot10") -and $props.KitsRoot10) {
+            $kitsRoots += $props.KitsRoot10
+        }
+    }
+    $kitsRoots += "C:\Program Files (x86)\Windows Kits\10"
+    $fxcPath = $null
+    foreach ($kitsRoot in ($kitsRoots | Select-Object -Unique)) {
+        $binRoot = Join-Path $kitsRoot "bin"
+        $sdkDirs = Get-ChildItem -LiteralPath $binRoot -Directory -Filter "10.*" -ErrorAction SilentlyContinue |
+            Sort-Object Name -Descending
+        foreach ($sdkDir in $sdkDirs) {
+            foreach ($arch in @("x64", "x86")) {
+                $candidate = Join-Path $sdkDir.FullName "$arch\fxc.exe"
+                if (Test-Path -LiteralPath $candidate) {
+                    $fxcPath = $candidate
+                    break
+                }
+            }
+            if ($fxcPath) {
+                break
+            }
+        }
+        if ($fxcPath) {
+            break
+        }
+    }
+    if ($fxcPath) {
+        $fxcDir = Split-Path -Parent $fxcPath
+        $env:PATH = "$fxcDir;$env:PATH"
+        $env:WindowsSdkVerBinPath = Split-Path -Parent $fxcDir
+        Write-Host "Using Windows SDK fxc: $fxcPath"
+    }
+}
+if (-not (Get-Command fxc.exe -ErrorAction SilentlyContinue)) {
+    Stop-WithError "fxc.exe was not found. Install a Windows 10/11 SDK or run from a Developer PowerShell."
+}
+
 $buildDir = Join-Path $SdkSource "out\build\win-amd64"
 $dllName = if ($Config -eq "Release") { "rexgpu-xenos-d3d12.dll" } else { "rexgpu-xenos-d3d12rd.dll" }
 
@@ -160,12 +234,12 @@ if ($CheckOnly) {
 
 Push-Location $SdkSource
 try {
-    & cmake --preset win-amd64
-    if ($LASTEXITCODE -ne 0) {
+    $configureCode = Invoke-NativeStream -FilePath "cmake" -Arguments @("--preset", "win-amd64")
+    if ($configureCode -ne 0) {
         Stop-WithError "CMake configure failed."
     }
-    & cmake --build "out\build\win-amd64" --config $Config --target rexgpu-xenos-d3d12 -j 6
-    if ($LASTEXITCODE -ne 0) {
+    $buildCode = Invoke-NativeStream -FilePath "cmake" -Arguments @("--build", "out\build\win-amd64", "--config", $Config, "--target", "rexgpu-xenos-d3d12", "-j", "6")
+    if ($buildCode -ne 0) {
         Stop-WithError "CMake build failed."
     }
 }
@@ -173,7 +247,10 @@ finally {
     Pop-Location
 }
 
+$outputDir = Join-Path $SdkSource "out\win-amd64"
 $dllCandidates = @(
+    (Join-Path $outputDir "$Config\$dllName"),
+    (Join-Path $outputDir "$dllName"),
     (Join-Path $buildDir "$Config\$dllName"),
     (Join-Path $buildDir "$dllName")
 )
@@ -189,17 +266,25 @@ if (-not $dllPath) {
     if ($Config -eq "RelWithDebInfo") {
         $searchNames += "rexgpu-xenos-d3d12.dll"
     }
-    foreach ($name in $searchNames) {
-        $found = Get-ChildItem -LiteralPath $buildDir -Recurse -Filter $name -ErrorAction SilentlyContinue |
-            Where-Object { $_.FullName -notmatch "\\CMakeFiles\\" } | Select-Object -First 1
-        if ($found) {
-            $dllPath = $found.FullName
+    foreach ($searchDir in @($outputDir, $buildDir)) {
+        if (-not (Test-Path -LiteralPath $searchDir)) {
+            continue
+        }
+        foreach ($name in $searchNames) {
+            $found = Get-ChildItem -LiteralPath $searchDir -Recurse -Filter $name -ErrorAction SilentlyContinue |
+                Where-Object { $_.FullName -notmatch "\\CMakeFiles\\" } | Select-Object -First 1
+            if ($found) {
+                $dllPath = $found.FullName
+                break
+            }
+        }
+        if ($dllPath) {
             break
         }
     }
 }
 if (-not $dllPath) {
-    Stop-WithError "The build finished but $dllName was not found under $buildDir."
+    Stop-WithError "The build finished but $dllName was not found under $outputDir or $buildDir."
 }
 if (-not (Test-Path -LiteralPath $TargetDir)) {
     New-Item -ItemType Directory -Path $TargetDir -Force | Out-Null
