@@ -71,7 +71,7 @@ To build the patched DLL from a full ReXGlue v0.16.1 source checkout:
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\build_xenos_patch.ps1 -SdkSource C:\src\rexglue-sdk
 ```
 
-The SDK checkout must have all Git submodules initialized (`git -C <sdk> submodule update --init --recursive`). The helper applies the patch when needed, configures the SDK `win-amd64` preset, builds the `rexgpu-xenos-d3d12` target, and copies the DLL into `boot-test\out\build\win-amd64\Release\`. Add `-Config RelWithDebInfo` for the RelWithDebInfo build, `-TargetDir` for another output folder, or `-CheckOnly` to check the source, patch, submodules, and tools without building. It does not modify `tools\rexglue-sdk`. The helper was verified end to end against a full ReXGlue v0.16.1 checkout with all submodules.
+The SDK checkout must have all Git submodules initialized (`git -C <sdk> submodule update --init --recursive`). The helper applies the patch when needed, configures the SDK `win-amd64` preset, builds the `rexgpu-xenos-d3d12` target, and copies the DLL into `boot-test\out\build\win-amd64\Release\`. Add `-Config RelWithDebInfo` for the RelWithDebInfo build, `-TargetDir` for another output folder, or `-CheckOnly` to check the source, patch, submodules, and tools without building. It does not modify `tools\rexglue-sdk`. The helper was verified end to end against a full ReXGlue v0.16.1 checkout with all submodules for Release and RelWithDebInfo. The helper-built RelWithDebInfo DLL passed the 300 s town test with the same scene check and identical normalized log output as the earlier patched DLL; mean FPS varied with the town view (section 6.14 of `boot-test/RESULTS.md`).
 
 ## Run
 
@@ -101,7 +101,7 @@ The host hook `SetSwapTarget60` in `boot-test/src/RedemptionRecomp_hooks.cpp` ch
 
 The base executable has a different instruction at this address, so the `r11 == 2` guard leaves the base build unchanged. 60 FPS was tested on TU9 only. There is no >60 FPS target and the Xenia patch's extra sleep-skip change is not included. To return to 30 FPS, remove the `SetSwapTarget60` hook block and rebuild.
 
-In the final 300 s TU9 town run, the 60 FPS mode gave a mean of 59.373 FPS and a median of 60 FPS, with mean frame time 16.75 ms; frames that take longer than 16.7 ms drop to the next vsync step (about 30 FPS, minimum 29 FPS in that run), so the mean is lower when the town is busy. The Release build reached town with HUD readings of 60 and 58 FPS. See `boot-test/RESULTS.md` sections 6.11 to 6.13.
+In the final 300 s TU9 town run, the 60 FPS mode gave a mean of 59.373 FPS and a median of 60 FPS, with mean frame time 16.75 ms; frames that take longer than 16.7 ms drop to the next vsync step (about 30 FPS, minimum 29 FPS in that run), so the mean is lower when the town is busy. The Release build reached town with HUD readings of 60 and 58 FPS. A second 300 s run with the helper-built RelWithDebInfo Xenos DLL passed the scene check with mean 56.852 FPS, median 59, min 29, max 64, and identical normalized log output; see `boot-test/RESULTS.md` sections 6.11 to 6.14.
 
 ## Checks and diagnostics
 

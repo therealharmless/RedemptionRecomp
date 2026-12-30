@@ -33,6 +33,8 @@ this release.
 | TU9 30 FPS town baseline (`town300-20261230-205029`) | Scene check pass; last 600 frames mean 29.458 FPS, median 29, frame time mean 33.33 ms |
 | 60 FPS final town run (`final60-20261230-214747`) | **Completed**, exit 0, 303.3 s; scene check pass (8,385.3 draw calls, 8,271,656 vertices); last 600 frames mean **59.373 FPS**, median **60**, mean frame time **16.75 ms**, min 29, max 64 |
 | 60 FPS final town CPU samples | Working set 1,366.5 MB; 60 threads; about 222% process CPU; top thread delta 16.219 s over 20.4 s |
+| Helper Xenos builds (`build_xenos_patch.ps1`) | Pass end to end on full ReXGlue v0.16.1 with all submodules: Release (265 steps, 3,014,144-byte DLL) and RelWithDebInfo (265 steps, 3,353,088-byte `rexgpu-xenos-d3d12rd.dll`); DLL copies matched build output |
+| Helper-built RelWithDebInfo town run (`officialrd-20261230-222726`) | **Completed**, exit 0, 303.4 s; scene check pass (8,791.8 draw calls, 8,224,749 vertices); last 600 frames mean **56.852 FPS**, median **59**, mean frame time **18.11 ms**, min 29, max 64; log identical to `final60` after normalization; lower mean matches 52 slow frames vs 3 and +4.8% draw calls |
 | 60 FPS title check | Last 600 frames mean 59.52 FPS, median 60; `sync_interval=1`, `tearing=0` |
 | Release 243-step build | Pass; output 61,568,000 bytes |
 | Patched Release Xenos DLL | Pass; 2,938,880 bytes; imports and exports match the stock module |
@@ -40,10 +42,13 @@ this release.
 | Town script default dry run | Pass; default 16 s intro skip and 175 s town wait |
 
 Full numbers and test logs are recorded in `boot-test/RESULTS.md` sections 6.11
-to 6.13. The 60 FPS town run used the RelWithDebInfo build with the 60 FPS hook
-and patched Xenos module. The Release build has the same hook and patched
-module, but ReXGlue SDK 0.16.1 compiles performance counters out of Release, so
-only RelWithDebInfo and Debug builds can collect the town counters.
+to 6.14. The 60 FPS town run used the RelWithDebInfo build with the 60 FPS hook
+and patched Xenos module. The helper-built RelWithDebInfo Xenos DLL passed the
+same scene check and had identical normalized log output; its mean FPS varied
+with the town workload (56.852 vs 59.373; section 6.14). The Release build has
+the same hook and patched module, but ReXGlue SDK 0.16.1 compiles performance
+counters out of Release, so only RelWithDebInfo and Debug builds can collect the
+town counters.
 
 ## Known limits
 
@@ -65,10 +70,11 @@ only RelWithDebInfo and Debug builds can collect the town counters.
 - `tools/build_xenos_patch.ps1` needs a full ReXGlue v0.16.1 checkout with all
   submodules and a Windows 10/11 SDK (the script finds `fxc.exe` itself when it
   is not on PATH). A follow-up check on `main` ran the helper end to end against
-  ReXGlue v0.16.1 with all submodules: patch apply, SDK configure, the
-  `rexgpu-xenos-d3d12` Release build, and the DLL copy all passed. The `v1.0.0`
-  tag source archive keeps the earlier script revision; use `main` for the
-  fixed helper.
+  ReXGlue v0.16.1 with all submodules: patch apply, SDK configure, the Release
+  and RelWithDebInfo builds, and the DLL copies all passed. The helper-built
+  RelWithDebInfo DLL also passed the 300 s town test with the same scene check
+  and identical normalized log output (section 6.14). The `v1.0.0` tag source
+  archive keeps the earlier script revision; use `main` for the fixed helper.
 
 ## Build and run
 
@@ -81,8 +87,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\build_xenos_patch.ps1 
 ```
 
 The SDK source must be a full ReXGlue v0.16.1 checkout with all submodules
-initialized. The helper copies only the built Xenos module into the local build
-folder; it does not change `tools/rexglue-sdk`.
+initialized. Add `-Config RelWithDebInfo` to build and copy
+`rexgpu-xenos-d3d12rd.dll`. The helper copies only the built Xenos module into
+the local build folder; it does not change `tools/rexglue-sdk`.
 
 ## Checksums
 
@@ -90,6 +97,7 @@ folder; it does not change `tools/rexglue-sdk`.
 f2d7605b48a911f7638a3c733e49601c07b655124a1a394b403712f367bd55cd  patches/rexglue-sdk-0.16.1-rdr1-xenos-opt.patch
 656948fbae97f939914da6d6b68496fda40b6f26bb0dbc02fab3efe454ee3a58  built Release rexgpu-xenos-d3d12.dll (not shipped)
 bcc454146a5d1ecb50109840393a479c7569a0a0cb9d7e3a1b4ac0f813bb6b09  built Release RedemptionRecomp.exe (not shipped; contains game-derived code)
+a13bca64ca96d962b7067ae7f717412ccf505c1bf8cfc1502b959a6dd082c5de  helper-built RelWithDebInfo rexgpu-xenos-d3d12rd.dll used in officialrd town test (not shipped; build stamp changes the hash)
 ```
 
 ## License and provenance
