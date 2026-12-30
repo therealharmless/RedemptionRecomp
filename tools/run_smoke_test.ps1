@@ -353,6 +353,7 @@ function Find-ReXLog([datetime]$Since) {
 $script:anyFailure = $false
 $fatalPattern = "Graphics device lost|D3D12 device removed|HRESULT 0x887A0006|DEVICE_HUNG|crash report|BeginSubmission failed|title failed|Unhandled exception|Access violation"
 $errorLevelPattern = '^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d+ [CE] '
+$warningLevelPattern = '^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d+ W '
 
 for ($RunIndex = 1; $RunIndex -le $Runs; $RunIndex++) {
     $runStart = Get-Date
@@ -468,16 +469,38 @@ for ($RunIndex = 1; $RunIndex -le $Runs; $RunIndex++) {
     $rexText = Read-SharedText $rexLogPath
     $stdoutText = Read-SharedText $stdoutPath
     $stderrText = Read-SharedText $stderrPath
-    $combined = $rexText + "`n" + $stdoutText + "`n" + $stderrText
+    # ReXGlue repeats its log lines on stdout. Keep each exact line once, in
+    # source order (runtime log, then stdout, then stderr), so shared lines do
+    # not inflate the counts.
+    $seenLines = [System.Collections.Generic.HashSet[string]]::new()
+    $logLines = New-Object System.Collections.ArrayList
+    foreach ($sourceText in @($rexText, $stdoutText, $stderrText)) {
+        foreach ($line in ($sourceText -split "`r?`n")) {
+            if ($line.Length -gt 0 -and $seenLines.Add($line)) {
+                [void]$logLines.Add($line)
+            }
+        }
+    }
 
     $fatalMatches = New-Object System.Collections.ArrayList
     $errorLines = New-Object System.Collections.ArrayList
-    foreach ($line in ($combined -split "`r?`n")) {
+    $warningLines = New-Object System.Collections.ArrayList
+    foreach ($line in $logLines) {
         if ($line -match $fatalPattern) {
             [void]$fatalMatches.Add($line)
         }
         if ($line -match $errorLevelPattern) {
             [void]$errorLines.Add($line)
+        }
+        if ($line -match $warningLevelPattern) {
+            [void]$warningLines.Add($line)
+        }
+    }
+    $hookSeen = $false
+    foreach ($line in $logLines) {
+        if ($line -match "RedemptionRecomp: xstart hook entered") {
+            $hookSeen = $true
+            break
         }
     }
     if ($fatalMatches.Count -gt 0) {
@@ -485,10 +508,6 @@ for ($RunIndex = 1; $RunIndex -le $Runs; $RunIndex++) {
     }
     if ($errorLines.Count -gt 0) {
         [void]$failures.Add("Error or critical log lines found ($($errorLines.Count) lines).")
-    }
-    $hookSeen = $false
-    if ($combined -match "RedemptionRecomp: xstart hook entered") {
-        $hookSeen = $true
     }
 
     $duration = [math]::Round(((Get-Date) - $runStart).TotalSeconds, 1)
@@ -526,6 +545,8 @@ for ($RunIndex = 1; $RunIndex -le $Runs; $RunIndex++) {
         fatal_matches = @($fatalMatches | Select-Object -First 10)
         error_level_count = $errorLines.Count
         error_samples = @($errorLines | Select-Object -First 10)
+        warning_level_count = $warningLines.Count
+        warning_samples = @($warningLines | Select-Object -First 10)
         rex_log = $rexLogRel
         stdout_log = "boot-test/logs/$stdoutName"
         stderr_log = "boot-test/logs/$stderrName"
@@ -544,6 +565,7 @@ for ($RunIndex = 1; $RunIndex -le $Runs; $RunIndex++) {
     [void]$md.Add("- Startup hook seen: $hookSeen")
     [void]$md.Add("- Fatal matches: $($fatalMatches.Count)")
     [void]$md.Add("- Error/critical lines: $($errorLines.Count)")
+    [void]$md.Add("- Warnings: $($warningLines.Count)")
     if ($rexLogRel) {
         [void]$md.Add("- ReXGlue log: ``$rexLogRel``")
     }
@@ -556,6 +578,13 @@ for ($RunIndex = 1; $RunIndex -le $Runs; $RunIndex++) {
         }
         [void]$md.Add(("- {0:N1} s: {1} ({2}); alive={3}; responding={4}; working set={5} MB; {6}" -f $stage.elapsed_s, $stage.name, $stage.label, $stage.process_alive, $stage.responding, $stage.working_set_mb, $shotText))
     }
+    if ($warningLines.Count -gt 0) {
+        [void]$md.Add("")
+        [void]$md.Add("## Warning Samples")
+        foreach ($warning in @($warningLines | Select-Object -First 10)) {
+            [void]$md.Add("- $warning")
+        }
+    }
     if ($failures.Count -gt 0) {
         [void]$md.Add("")
         [void]$md.Add("## Failures")
@@ -566,6 +595,7 @@ for ($RunIndex = 1; $RunIndex -le $Runs; $RunIndex++) {
     $md | Set-Content -Path $mdPath -Encoding UTF8
 
     Write-Host ("Run {0}: {1} ({2:N1} s). Summary: {3}" -f $RunIndex, $result, $duration, $jsonPath)
+    Write-Host ("  warnings: {0}" -f $warningLines.Count)
     Write-Host ("  screenshots: boot-test/logs/smoke-{0}-*.png" -f $runTag)
     if ($failures.Count -gt 0) {
         foreach ($failure in $failures) {
