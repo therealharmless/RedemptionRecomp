@@ -179,8 +179,60 @@ out/build/win-amd64/Debug/RedemptionRecomp.exe --title.game_root=assets --runtim
 - STFS comparison: both packages have 1,706 total blocks and all blocks 2..1705 allocated. The `2AAB34E2` file table records `patch0_xenon.rpf` as 7 blocks (26,200 bytes) starting at block 1334, with all block hashes valid. Those 7 blocks contain an RSC-style file (`85 43 53 52...`), while the other 365 allocated blocks (1341..1705) and their hash entries are byte-identical to blocks 1341..1705 of the `2EA6AF6D` RPF6 archive. The missing first 7 blocks (1334..1340) are the RPF6 header and directory.
 - Result: the failure is caused by the `2AAB34E2` package's `patch0_xenon.rpf` payload, not by Xenia or by ReXGlue. The `2EA6AF6D` `patch0_xenon.rpf` supplies the correct RPF6 header plus the same archive tail already allocated in the `2AAB34E2` package. Using it in `title-update/tu9-altpatch` is safe for the boot test.
 
+## 6. Follow-up checks (repeatable tests, tools, audio, DLC, hooks)
+
+### 6.1 Repeatable test, project hook, and long session
+
+- Added the first host hook in `boot-test/src/RedemptionRecomp_hooks.cpp`. It wraps the guest entry `0x823D97F0` (`xstart`) with `REX_HOOK_RAW`, logs `RedemptionRecomp: xstart hook entered`, and calls `__imp__xstart(ctx, base)`. The line appeared once in each run (line 319 of both TU9 logs).
+- Added `tools/run_smoke_test.ps1`. Dry runs passed for both `tu9` and `base`; they validated files, printed the exact arguments, and did not launch a process. The interactive script was not executed here; the equivalent held LMB/RMB/MMB sequence was run manually with the desktop control tools for the runs below.
+- TU9 D3D12 run A (launched 23:41:19): TU9 patch applied (`0.0.9.1`), title, main menu, game selection, save mount at 23:43:30, intro, Armadillo Station town, pause, and resume. The game ran more than 6 minutes after resume. Working set was 1,491.0 MB at 23:51:00 and 1,498.3 MB at 23:54:55. Log: 1,308 lines, 0 error/critical lines, 0 fatal patterns, 7 warnings. Town ran at 12 FPS (83 ms); the title screen ran at 20 FPS (50 ms). CPU was 69-77% in town and 100% at the title; GPU was 34-38% in town and 32% at the title.
+- TU9 D3D12 run B (launched 00:00:01): same path, with save mount at 00:02:41. Credits ran at 27-30 FPS, then Armadillo Station town showed the autosave indicator and objective tip. Pause and resume passed. Log: 1,308 lines, 0 error/critical lines, 0 fatal patterns; working set 1,474.7 MB after resume. Town ran at 12 FPS (82-84 ms), CPU 71-77%, GPU 31-39%.
+- Save compatibility: the base-run save `RDR2SAVE0.SAV` (74,951 bytes, 20:29) loaded in both TU9 runs. TU9 run B rewrote `RDR2OPTIONS.SAV` (347 bytes) at 00:08:36 with no save error.
+
+### 6.2 Graphics stability and frame rate
+
+- D3D12 TU9 was stable in both runs; the earlier base-run `DEVICE_HUNG` after closing the pause menu did not occur. Town stayed at 12 FPS (82-84 ms) on an RX 7800 XT at 1920x1080, with CPU at 69-77% (4725-4900 MHz) and GPU at 31-39%. The current Debug build is CPU-bound in town.
+- Vulkan backend test (`--gpu.driver=vulkan`): `rexgpu-xenos-vulkan` loaded and enumerated the AMD devices, but startup aborted before the title with `Assertion failed: !parameters.mip_linear` at `texture_cache.cpp:518` and a Visual C++ runtime dialog (`logs/vulkan-title.log`). D3D12 remains the working backend.
+- Existing warnings were unchanged: one `XMA: Write to unknown register (0601)`, one 1D-fetch/2D-texture warning, and missing optional file warnings.
+
+### 6.3 Audio pass
+
+- Captured the default WASAPI loopback device for 8.0 seconds during TU9 town gameplay at 23:53:32 (48 kHz stereo). Result: peak 0.032585, RMS 0.002818, and 80/80 100 ms windows above 1e-4. This confirms that game audio reaches the system output; the 0601 XMA warning did not stop output. No audio error lines appeared. Human listening was not possible here.
+- The capture used a temporary `pyaudiowpatch` install outside the repository; it was removed after the test.
+
+### 6.4 DLC and save checks
+
+- The TU9 working folder has `default.xexp`, `dlcpatch0_xenon.rpf`, and the repaired `patch0_xenon.rpf` (`tools/prepare_tu9.py` installs them from the supplied package). Both TU9 logs report missing `game:\dlcpatch0_xenon.rpf`, `UPDATE:\patch1_xenon.rpf`, and `UPDATE:\dlcpatch1_xenon.rpf`; the game tolerates these warnings.
+- On the TU9 game selection screen, Red Dead Redemption is active and Undead Nightmare is greyed out and disabled. Selecting Red Dead Redemption works normally. DLC content is not available with this setup, and no crash came from the missing DLC or title-update files. Real DLC playback was not tested.
+
+### 6.5 TU9 setup helper and second-source check
+
+- `tools/prepare_tu9.py --check-only` exited 0, and a full write to a temporary folder exited 0. It verified both STFS package hashes, the STFS hash tables and file hashes, non-contiguous block chains, the `2EA6AF6D` `patch0_xenon.rpf` RPF6 archive, and the 365-block tail match. All six output hashes matched the expected values.
+- No second independent TU9 package copy or real Xbox 360 hardware was available in this session. The web search tool was unavailable, and a lookup for the Xenia patch database path failed. Evidence remains the supplied package hashes, the structural match of the tail blocks, the Xenia reproduction and title-screen control, and the ReXGlue boot runs above.
+
+### 6.6 Clean build and pinned tools
+
+- A clean copy containing only project files (tracked plus new files, no ignored folders or private game data) built with existing local tools: codegen wrote 475 files in 13.8 s, configure exited 0, Debug build exited 0 with 0 errors (1,079 SIMDe warnings) and produced an 84,214,272-byte executable using TU9 `default.xex` and `default.xexp`. Logs were kept outside the repository in a temporary folder.
+- `tools/setup_tools.ps1 -VerifyOnly` passed on the existing LLVM/Clang 23.1.7, Ninja 1.13.2, and ReXGlue SDK 0.16.1 folders. A fresh install of Ninja and the SDK into a temporary folder passed. The LLVM download URL returned HTTP 200 (275,136,225 bytes) and its pinned SHA-256 matched the script; the full LLVM download/extract branch was not repeated during this test. Windows `System32\tar.exe` is bsdtar 3.8.9 with libzstd, so `.tar.zst` extraction works.
+
+### 6.7 Diagnostic report and privacy
+
+- `tools/make_report.py` ran on TU9 run A's log: 1,308 lines, 7 warnings, 0 errors; it reported SDK 0.16.1, D3D12, GPU vendor/device IDs without names, audio format, TU9 `0.0.0.9.1`, startup hook seen, and warning signatures. Checks against host paths, user IDs, adapter names, and email/IP patterns found no private data in the output.
+
+### 6.8 Input preset and provenance
+
+- `tools/play.ps1` documents the tested keyboard pad (`Return`=Start, `Space`=A, `Backspace`=B, hold 0.5-0.7 s) and the `-MousePad` preset (LMB/RMB/MMB). Dry runs passed for TU9, base, and `-MousePad`; the script itself was not used to launch these runs.
+- Added `LICENSE` (BSD 3-Clause for project code) and `PROVENANCE.md` (clean-room scope, game-data ownership, third-party components, ReXGlue SDK and GPL CLI note). The root `.gitignore` keeps game files, title updates, builds, logs, and tool folders out of git.
+
+### 6.9 Base build and base stability run
+
+- ReXGlue rejected the unpatched base `default.xex` when launched with the TU9 build at 00:12:08: `section digest ... 80A4C9CA...` did not match the generated code from `D0EBF7C6...`. This confirms that a base run needs code generated from the base executable.
+- Added `tools/build_base_test.ps1`. It builds the base executable in the ignored `boot-test/logs/base-project` folder from the base `default.xex` with no `default.xexp`, and copies saves and shader cache from the main Debug build. The helper exited 0 and produced an 84,062,720-byte executable. The main TU9 build was not changed. `play.ps1 -Mode base -DryRun` and `run_smoke_test.ps1 -Mode base -DryRun` passed after this.
+- Base D3D12 run (launched 00:17:17): title at 23 FPS (50 ms), CPU 41%, GPU 34%; Start, main menu (Single Player / Xbox LIVE Multiplayer / Downloadable Content), A, main-menu `patch0_xenon.rpf` lookup warning, save loaded directly, intro cutscene and credits, then Armadillo Station town gameplay at 00:26:33. Town: 12 FPS (82-83 ms), CPU 68-77%, GPU 36-41%, peak working set 1,474.6 MB. The title screen had no TU9 patch, as expected.
+- Pause and resume: Start during the intro cutscene paused with the `Continue` prompt; Start resumed rendering. In town, Start opened the pause menu with MAP selected; B closed it and returned to gameplay. The game stayed responsive for more than 2 minutes after closing the pause menu, and gameplay visibly advanced (character turned and camera moved). The earlier `DEVICE_HUNG` after closing the pause menu did **not** reproduce in this run. Log: 36 lines, 0 error/critical lines, 0 fatal patterns, 5 warnings (missing `gamecontrollerdb.txt`, unimplemented `XFileSectorInformation`, missing `game:\patch0_xenon.rpf` lookup, XMA 0601, and one 1D-fetch/2D-texture warning). The log had no debug-level lines, so it had fewer lines than the TU9 logs.
+
 ## Decision
 
-The boot test now runs on Title Update 9 (`0.0.9.1`) with the verified TU9 executable hash `1A284CDE0A9F0CF8`. TU9 menu, intro, and town gameplay pass, and the base-run D3D12 `DEVICE_HUNG` hang did not reproduce after closing the town pause menu under TU9.
+The boot test now runs on Title Update 9 (`0.0.9.1`) with the verified TU9 executable hash `1A284CDE0A9F0CF8`. TU9 menu, intro, and town gameplay pass, and the earlier base-run D3D12 `DEVICE_HUNG` hang did not reproduce after closing the town pause menu under TU9 or in the repeat base run.
 
-The published `2AAB34E2` TU9 package's 26,200-byte `patch0_xenon.rpf` is a confirmed packaging defect. Its file table records only 7 blocks containing an RSC-style file, while the remaining 365 allocated blocks are byte-identical to the tail of the valid `2EA6AF6D` RPF6 archive. Xenia fails on the unmodified package with "Disc Read Error" and boots the TU9 title screen when the `2AAB34E2` executable patch is paired with the `2EA6AF6D` RPF6 archive. The boot-test update folder `title-update/tu9-altpatch` uses that archive and is safe for this boot test. Audio was not checked.
+The published `2AAB34E2` TU9 package's 26,200-byte `patch0_xenon.rpf` is a confirmed packaging defect. Its file table records only 7 blocks containing an RSC-style file, while the remaining 365 allocated blocks are byte-identical to the tail of the valid `2EA6AF6D` RPF6 archive. Xenia fails on the unmodified package with "Disc Read Error" and boots the TU9 title screen when the `2AAB34E2` executable patch is paired with the `2EA6AF6D` RPF6 archive. The boot-test update folder `title-update/tu9-altpatch` uses that archive and is safe for this boot test. WASAPI loopback confirmed nonzero audio output; listening with human ears was not checked.
