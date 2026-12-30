@@ -75,7 +75,7 @@ Each helper adds `tools/llvm/bin`, `tools/ninja`, and `tools/rexglue-sdk/win-amd
 | `prepare_tu9.py` | Verify the two STFS TU9 packages, check the 365-block `patch0_xenon.rpf` tail match, extract `tu9` and `tu9-altpatch`, and install `assets/default.xexp`. Use `--check-only` for a read-only check and `--no-install-assets` to leave the game root alone. Tested against both packages and known SHA-256 values. |
 | `build_base_test.ps1` | Build a separate base-game boot test under `boot-test/logs/base-project` with unpatched codegen and hardlinked base assets (no `default.xexp`). Needed because ReXGlue rejects base `default.xex` with TU9 generated code. Copies saves and shader cache from the main Debug build. |
 | `play.ps1` | Launch with the tested keyboard pad preset (`Return`=Start, `Space`=A, `Backspace`=B; hold 0.5 to 0.7 s) or `-MousePad` for LMB/RMB/MMB. Auto mode uses TU9 when ready; base mode uses the separate base build. `-DryRun` prints the command without launching. |
-| `run_smoke_test.ps1` | Repeatable desktop boot test for TU9 or base. Sends held mouse inputs, captures stage screenshots, checks the runtime log for fatal/error lines, and writes JSON and Markdown summaries under `boot-test/logs/`. Requires an existing single-player save. Base mode needs `build_base_test.ps1` first. `-DryRun` validates files without starting the game. |
+| `run_smoke_test.ps1` | Repeatable desktop boot test for TU9 or base. Sends held mouse inputs, captures stage screenshots, checks the runtime log for fatal/error lines, and writes JSON and Markdown summaries under `boot-test/logs/`. Requires an existing single-player save. Base mode needs `build_base_test.ps1` first. Ran end-to-end on December 30, 2026 for TU9 (551.7 s, 9 stages) and base (542.4 s, 8 stages), both exit 0. `-DryRun` validates files without starting the game. |
 | `make_report.py` | Build a privacy-safe Markdown or JSON diagnostic report from a ReXGlue runtime log and optional smoke summary. Removes host paths, user IDs, adapter names, emails, and IP addresses. Tested against a debug log. |
 
 Examples:
@@ -94,7 +94,7 @@ python tools/make_report.py --out report.md
 
 `make_report.py` uses the newest `boot-test/out/build/win-amd64/Debug/logs/RedemptionRecomp_*.log` by default. Pass `--log` for another log and `--smoke` for a smoke-test JSON summary.
 
-The smoke-test input path needs an interactive Windows desktop and moves the pointer. It was dry-run checked in this workspace; the equivalent mouse sequence was run manually with the desktop control tools. The `setup_tools.ps1` LLVM download path uses Windows `tar.exe` (bsdtar with zstd) and was not downloaded again during the helper test.
+The smoke-test input path needs an interactive Windows desktop and moves the pointer. It ran end-to-end in this workspace on December 30, 2026 for TU9 and base; review the screenshots and summaries under `boot-test/logs/`. The `setup_tools.ps1` LLVM download path uses Windows `tar.exe` (bsdtar with zstd) and was not downloaded again during the helper test.
 
 ## Notes for Step 1 and Step 2
 

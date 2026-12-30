@@ -83,5 +83,5 @@ Use `-MousePad` for LMB=Start, RMB=A, MMB=B, or `-Mode base` to start the separa
 
 ## Checks and diagnostics
 
-- `tools/run_smoke_test.ps1` runs the title-to-town desktop smoke test for TU9 or the base build and saves screenshots plus a JSON/Markdown summary under `boot-test/logs/`. Use `-DryRun` to check files without starting the game.
+- `tools/run_smoke_test.ps1` runs the title-to-town desktop smoke test for TU9 or the base build and saves screenshots plus a JSON/Markdown summary under `boot-test/logs/`. Both modes ran end to end on December 30, 2026 (see `boot-test/RESULTS.md` section 6.10). Use `-DryRun` to check files without starting the game.
 - `tools/make_report.py` turns a runtime log (and optional smoke JSON) into a privacy-safe diagnostic report. Host paths, user IDs, adapter names, emails, and IP addresses are removed.
