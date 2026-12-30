@@ -41,6 +41,26 @@ belong to their respective owners. This project does not grant rights to them.
 - `tools/rexglue-sdk/win-amd64/include/rex/` is the public SDK header tree used
   to build the host hook. It is not part of this repository.
 
+## Xenos performance patch
+
+`patches/rexglue-sdk-0.16.1-rdr1-xenos-opt.patch` contains original changes for
+this project to the ReXGlue 0.16.1 Xenos GPU source under `src/gpu/xenos`. It
+adds no new third-party code. ReXGlue SDK 0.16.1 is under the BSD 3-Clause
+License and contains portions derived from Xenia; a DLL built from the patched
+SDK source is a BSD 3-Clause derivative and keeps the ReXGlue and Xenia notices.
+The patch and the patched DLL are not game data. The DLL is not committed here;
+`tools/build_xenos_patch.ps1` builds it from a user-supplied full SDK source
+checkout and copies it beside the local build.
+
+## 60 FPS hook
+
+The swap-target value used by the `SetSwapTarget60` host hook is the same
+one-byte change published in the community Xenia RDR1 "Unlock FPS" patch
+(`0x82C1F5BF`: `2` to `1`). The hook code in
+`boot-test/src/RedemptionRecomp_hooks.cpp` is original project code; no Xenia
+source code is copied. The hook is compiled into the user's private generated
+build and is not a game asset.
+
 ## License scope
 
 Unless a file says otherwise, the source code and documentation in this

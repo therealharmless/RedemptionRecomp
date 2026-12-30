@@ -2,7 +2,7 @@
 
 Boot test for translating the Xbox 360 release of Red Dead Redemption with ReXGlue 0.16.1. The goal is to check that the game executable translates to C++, builds, and starts on a PC. This is a boot test, not a playable port.
 
-The TU9 test reaches the main menu, plays the intro, and runs in town. See `boot-test/RESULTS.md` for the full results and `boot-test/INPUTS.md` for input records. The project is under the BSD 3-Clause License; see `LICENSE` and `PROVENANCE.md` for scope and clean-room notes.
+The TU9 test reaches the main menu, plays the intro, runs in town, and uses the game's 60 FPS mode. See `boot-test/RESULTS.md` for the full results, `RELEASE_NOTES.md` for the v1.0.0 pre-release, and `boot-test/INPUTS.md` for input records. The project is under the BSD 3-Clause License; see `LICENSE` and `PROVENANCE.md` for scope and clean-room notes.
 
 ## Game files are not included
 
@@ -57,7 +57,21 @@ cmake --preset win-amd64
 cmake --build --preset win-amd64-debug -j 6
 ```
 
+For the Release build, use `cmake --build --preset win-amd64-release -j 6` after the same codegen and configure steps. The Release output is `boot-test/out/build/win-amd64/Release/RedemptionRecomp.exe`; the Debug output is under `out/build/win-amd64/Debug/`. ReXGlue SDK 0.16.1 compiles its performance counters out of Release builds, so `--perf.counters_csv` and `--perf.exit_after_seconds` work only in Debug and RelWithDebInfo builds.
+
 On PowerShell, use `. .\tools\env.ps1` instead of `source tools/env.sh`. On Command Prompt, use `call tools\env.cmd`.
+
+## Xenos performance patch (optional)
+
+`patches/rexglue-sdk-0.16.1-rdr1-xenos-opt.patch` changes 11 files under ReXGlue 0.16.1 `src/gpu/xenos` (536 insertions, 46 deletions). It adds render-target update fast paths, vertex fetch and texture cache work reduction, and shared memory copy improvements. The stock ReXGlue 0.16.1 runtime DLLs still work; only `rexgpu-xenos-d3d12.dll` (or `rexgpu-xenos-d3d12rd.dll` for RelWithDebInfo) needs replacement.
+
+To build the patched DLL from a full ReXGlue v0.16.1 source checkout:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\build_xenos_patch.ps1 -SdkSource C:\src\rexglue-sdk
+```
+
+The SDK checkout must have all Git submodules initialized (`git -C <sdk> submodule update --init --recursive`). The helper applies the patch when needed, configures the SDK `win-amd64` preset, builds the `rexgpu-xenos-d3d12` target, and copies the DLL into `boot-test\out\build\win-amd64\Release\`. Add `-Config RelWithDebInfo` for the RelWithDebInfo build, `-TargetDir` for another output folder, or `-CheckOnly` to check the source, patch, submodules, and tools without building. It does not modify `tools\rexglue-sdk`.
 
 ## Run
 
@@ -71,7 +85,7 @@ out/build/win-amd64/Debug/RedemptionRecomp.exe \
   --hid.mnk_mode=true
 ```
 
-`--runtime.title_memory_mb=0` removes the default 480 MiB title memory cap. `--hid.mnk_mode=true` makes the keyboard act as an Xbox controller. Hold keys for about 0.5 to 0.7 seconds: `Return` is Start, `Space` is A, and `Backspace` is B. Remove `--title.update_root=title-update/tu9-altpatch` when running without TU9.
+`--runtime.title_memory_mb=0` removes the default 480 MiB title memory cap. `--hid.mnk_mode=true` makes the keyboard act as an Xbox controller. Hold keys for about 0.5 to 0.7 seconds: `Return` is Start, `Space` is A, and `Backspace` is B. Remove `--title.update_root=title-update/tu9-altpatch` when running without TU9. Use `out/build/win-amd64/Release/RedemptionRecomp.exe` to run the Release build.
 
 For the tested launcher and input preset:
 
@@ -81,7 +95,16 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\play.ps1
 
 Use `-MousePad` for LMB=Start, RMB=A, MMB=B, or `-Mode base` to start the separate base build (run `tools\build_base_test.ps1` first). Add `-DryRun` to print the command without starting the game.
 
+## 60 FPS mode
+
+The host hook `SetSwapTarget60` in `boot-test/src/RedemptionRecomp_hooks.cpp` changes the game's swap target selection at guest address `0x82C1F5BC`. The original TU9 instruction is `li r11,2` (30 FPS target); the hook sets `r11` to `1` after that instruction when the value is `2`. This is the same value as the community Xenia Unlock FPS patch (byte `0x82C1F5BF`). The hook is always on and needs no extra command-line flag; the game keeps its normal 60 Hz time step and presents with the default vsync setting (`sync_interval=1`, `tearing=0`).
+
+The base executable has a different instruction at this address, so the `r11 == 2` guard leaves the base build unchanged. 60 FPS was tested on TU9 only. There is no >60 FPS target and the Xenia patch's extra sleep-skip change is not included. To return to 30 FPS, remove the `SetSwapTarget60` hook block and rebuild.
+
+In the final 300 s TU9 town run, the 60 FPS mode gave a mean of 59.373 FPS and a median of 60 FPS, with mean frame time 16.75 ms; frames that take longer than 16.7 ms drop to the next vsync step (about 30 FPS, minimum 29 FPS in that run), so the mean is lower when the town is busy. The Release build reached town with HUD readings of 60 and 58 FPS. See `boot-test/RESULTS.md` sections 6.11 to 6.13.
+
 ## Checks and diagnostics
 
 - `tools/run_smoke_test.ps1` runs the title-to-town desktop smoke test for TU9 or the base build and saves screenshots plus a JSON/Markdown summary under `boot-test/logs/`. Both modes ran end to end on December 30, 2026 (see `boot-test/RESULTS.md` section 6.10). Use `-DryRun` to check files without starting the game.
+- `tools/run_town_test.ps1` runs the 300 s town performance test. The default target is the RelWithDebInfo build; use `-Exe` and `-RunDir` for another Debug or RelWithDebInfo build folder. Release builds omit ReXGlue performance counters, so the test cannot collect counters or use its exit limit with Release. After accepting the saved game, the script always sends A (RMB) taps during `IntroSkipSeconds` (default 16 s), waits `TownWaitSeconds` (default 175 s) in town, takes two CPU/thread samples `CpuSampleSeconds` (default 20 s) apart, and writes a JSON/Markdown summary under `boot-test/logs/town-perf/`. The summary fails if the last 600 frames do not match the town workload. Add `-ExtraArgs` to pass extra game options. Use `-DryRun` to check files without starting the game.
 - `tools/make_report.py` turns a runtime log (and optional smoke JSON) into a privacy-safe diagnostic report. Host paths, user IDs, adapter names, emails, and IP addresses are removed.

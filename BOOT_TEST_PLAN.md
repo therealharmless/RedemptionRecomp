@@ -1,7 +1,8 @@
 # RedemptionRecomp — First Boot Test Plan
 
+> Historical plan from December 29, 2026. The boot test is complete. See `README.md`, `boot-test/RESULTS.md`, and `RELEASE_NOTES.md` for current build, run, and test information.
+
 **Working project name:** RedemptionRecomp
-**Folder:** `D:\Claude Stuff\RDR1Recomp`
 **Date:** December 29, 2026
 
 ## Name
@@ -69,7 +70,7 @@ Done when: the working copy has a usable Xbox 360 executable (`default.xex`) for
 
 ## Step 2 — Create the test project
 
-From `D:\Claude Stuff\RDR1Recomp`:
+From the repository root:
 
 ```text
 rexglue init --project-name RedemptionRecomp --project-root boot-test

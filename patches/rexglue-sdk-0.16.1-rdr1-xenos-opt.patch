@@ -1,0 +1,1016 @@
+--- a/src/gpu/xenos/d3d12/command_processor.cpp
++++ b/src/gpu/xenos/d3d12/command_processor.cpp
+@@ -1659,7 +1659,12 @@
+ }
+ 
+ void D3D12CommandProcessor::WriteRegister(u32 index, u32 value) {
++  const bool value_changed = index >= xenos::RegisterFile::kRegisterCount ||
++                             register_file_->values[index] != value;
+   CommandProcessor::WriteRegister(index, value);
++  if (!value_changed) {
++    return;
++  }
+ 
+   if (index >= std::to_underlying(xenos::Register::SHADER_CONSTANT_000_X) &&
+       index <= std::to_underlying(xenos::Register::SHADER_CONSTANT_511_W)) {
+@@ -1733,8 +1738,15 @@
+ 
+   if (start_index >= std::to_underlying(xenos::Register::SHADER_CONSTANT_000_X) &&
+       end_index <= std::to_underlying(xenos::Register::SHADER_CONSTANT_511_W)) {
++    bool any_changed = false;
++    for (u32 i = 0; i < num_registers; ++i) {
++      if (register_file_->values[start_index + i] != memory::load<be_u32>(base + i)) {
++        any_changed = true;
++        break;
++      }
++    }
+     memory::copy_and_swap(register_file_->values + start_index, base, num_registers);
+-    if (frame_open_) {
++    if (frame_open_ && any_changed) {
+       u32 first_float_constant =
+           (start_index - std::to_underlying(xenos::Register::SHADER_CONSTANT_000_X)) >> 2;
+       u32 last_float_constant =
+@@ -1771,16 +1783,26 @@
+ 
+   if (start_index >= std::to_underlying(xenos::Register::SHADER_CONSTANT_FETCH_00_0) &&
+       end_index <= std::to_underlying(xenos::Register::SHADER_CONSTANT_FETCH_31_5)) {
+-    memory::copy_and_swap(register_file_->values + start_index, base, num_registers);
+-    cbuffer_binding_fetch_.up_to_date = false;
+-    u32 first_fetch_dword =
++    const u32 first_fetch_dword =
+         start_index - std::to_underlying(xenos::Register::SHADER_CONSTANT_FETCH_00_0);
+-    u32 last_fetch_dword =
+-        end_index - std::to_underlying(xenos::Register::SHADER_CONSTANT_FETCH_00_0);
+-    if (texture_cache_) {
+-      texture_cache_->TextureFetchConstantsWritten(first_fetch_dword / 6, last_fetch_dword / 6);
++    bool any_changed = false;
++    for (u32 i = 0; i < num_registers; ++i) {
++      const u32 old_value = register_file_->values[start_index + i];
++      const u32 new_value = memory::load<be_u32>(base + i);
++      if (old_value == new_value) {
++        continue;
++      }
++      any_changed = true;
++      const u32 fetch_dword = first_fetch_dword + i;
++      if (texture_cache_) {
++        texture_cache_->TextureFetchConstantWritten(fetch_dword / 6);
++      }
++      InvalidateVertexBufferResidency(fetch_dword / 2);
++    }
++    memory::copy_and_swap(register_file_->values + start_index, base, num_registers);
++    if (any_changed) {
++      cbuffer_binding_fetch_.up_to_date = false;
+     }
+-    InvalidateVertexBufferResidencyRange(first_fetch_dword / 2, last_fetch_dword / 2);
+     return;
+   }
+ 
+@@ -4093,19 +4115,38 @@
+ 
+   REX_ASSERT(sampler_count_vertex + sampler_count_pixel <= kSamplerHeapSize);
+ 
++  const u32 texture_bindings_generation = texture_cache_->GetTextureBindingsGeneration();
++  auto are_texture_srv_keys_up_to_date = [&](u32& keys_generation, size_t keys_layout_uid,
++                                             size_t layout_uid,
++                                             const std::vector<D3D12TextureCache::TextureSRVKey>& keys,
++                                             const D3D12Shader::TextureBinding* bindings,
++                                             size_t binding_count) -> bool {
++    if (keys_layout_uid != layout_uid) {
++      return false;
++    }
++    if (keys_generation == texture_bindings_generation) {
++      return true;
++    }
++    if (!texture_cache_->IsActiveTextureSRVKeysUpToDate(keys.data(), bindings, binding_count)) {
++      return false;
++    }
++    keys_generation = texture_bindings_generation;
++    return true;
++  };
++
+   if (bindless_resources_used_) {
+     if (texture_count_vertex && cbuffer_binding_descriptor_indices_vertex_.up_to_date &&
+-        (current_texture_layout_uid_vertex_ != texture_layout_uid_vertex ||
+-         !texture_cache_->IsActiveTextureSRVKeysUpToDate(current_texture_srv_keys_vertex_.data(),
+-                                                         textures_vertex.data(),
+-                                                         texture_count_vertex))) {
++        !are_texture_srv_keys_up_to_date(current_texture_srv_keys_generation_vertex_,
++                                         current_texture_layout_uid_vertex_, texture_layout_uid_vertex,
++                                         current_texture_srv_keys_vertex_, textures_vertex.data(),
++                                         texture_count_vertex)) {
+       cbuffer_binding_descriptor_indices_vertex_.up_to_date = false;
+     }
+     if (texture_count_pixel && cbuffer_binding_descriptor_indices_pixel_.up_to_date &&
+-        (current_texture_layout_uid_pixel_ != texture_layout_uid_pixel ||
+-         !texture_cache_->IsActiveTextureSRVKeysUpToDate(current_texture_srv_keys_pixel_.data(),
+-                                                         textures_pixel->data(),
+-                                                         texture_count_pixel))) {
++        !are_texture_srv_keys_up_to_date(current_texture_srv_keys_generation_pixel_,
++                                         current_texture_layout_uid_pixel_, texture_layout_uid_pixel,
++                                         current_texture_srv_keys_pixel_, textures_pixel->data(),
++                                         texture_count_pixel)) {
+       cbuffer_binding_descriptor_indices_pixel_.up_to_date = false;
+     }
+ 
+@@ -4145,6 +4186,8 @@
+           sampler_bindless_heap_allocated_ = 0;
+           // The heap only holds texture cache samplers, so invalidate all of them.
+           texture_cache_bindless_sampler_map_.clear();
++          current_sampler_bindless_parameters_vertex_.clear();
++          current_sampler_bindless_parameters_pixel_.clear();
+           deferred_command_list_.SetDescriptorHeaps(view_bindless_heap_,
+                                                     sampler_bindless_heap_current_);
+           current_graphics_root_up_to_date_ &= ~(1u << kRootParameterBindlessSamplerHeap);
+@@ -4153,8 +4196,14 @@
+         if (sampler_count_vertex && !cbuffer_binding_descriptor_indices_vertex_.up_to_date) {
+           current_sampler_bindless_indices_vertex_.resize(
+               std::max(current_sampler_bindless_indices_vertex_.size(), sampler_count_vertex));
++          if (current_sampler_bindless_parameters_vertex_.size() < sampler_count_vertex) {
++            current_sampler_bindless_parameters_vertex_.resize(sampler_count_vertex, ~u64{0});
++          }
+           for (u32 j = 0; j < sampler_count_vertex; ++j) {
+             D3D12TextureCache::SamplerParameters sampler_parameters = current_samplers_vertex_[j];
++            if (current_sampler_bindless_parameters_vertex_[j] == sampler_parameters.value) {
++              continue;
++            }
+             u32 sampler_index;
+             auto it = texture_cache_bindless_sampler_map_.find(sampler_parameters.value);
+             if (it != texture_cache_bindless_sampler_map_.end()) {
+@@ -4171,6 +4220,7 @@
+               texture_cache_bindless_sampler_map_.emplace(sampler_parameters.value, sampler_index);
+             }
+             current_sampler_bindless_indices_vertex_[j] = sampler_index;
++            current_sampler_bindless_parameters_vertex_[j] = sampler_parameters.value;
+           }
+         }
+         if (samplers_overflowed) {
+@@ -4179,8 +4229,14 @@
+         if (sampler_count_pixel && !cbuffer_binding_descriptor_indices_pixel_.up_to_date) {
+           current_sampler_bindless_indices_pixel_.resize(
+               std::max(current_sampler_bindless_indices_pixel_.size(), sampler_count_pixel));
++          if (current_sampler_bindless_parameters_pixel_.size() < sampler_count_pixel) {
++            current_sampler_bindless_parameters_pixel_.resize(sampler_count_pixel, ~u64{0});
++          }
+           for (u32 j = 0; j < sampler_count_pixel; ++j) {
+             D3D12TextureCache::SamplerParameters sampler_parameters = current_samplers_pixel_[j];
++            if (current_sampler_bindless_parameters_pixel_[j] == sampler_parameters.value) {
++              continue;
++            }
+             u32 sampler_index;
+             auto it = texture_cache_bindless_sampler_map_.find(sampler_parameters.value);
+             if (it != texture_cache_bindless_sampler_map_.end()) {
+@@ -4197,6 +4253,7 @@
+               texture_cache_bindless_sampler_map_.emplace(sampler_parameters.value, sampler_index);
+             }
+             current_sampler_bindless_indices_pixel_[j] = sampler_index;
++            current_sampler_bindless_parameters_pixel_[j] = sampler_parameters.value;
+           }
+         }
+         if (!samplers_overflowed) {
+@@ -4227,6 +4284,7 @@
+             std::max(current_texture_srv_keys_vertex_.size(), texture_count_vertex));
+         texture_cache_->WriteActiveTextureSRVKeys(current_texture_srv_keys_vertex_.data(),
+                                                   textures_vertex.data(), texture_count_vertex);
++        current_texture_srv_keys_generation_vertex_ = texture_bindings_generation;
+       }
+       for (size_t i = 0; i < sampler_count_vertex; ++i) {
+         descriptor_indices[samplers_vertex[i].bindless_descriptor_index] =
+@@ -4257,6 +4315,7 @@
+             std::max(current_texture_srv_keys_pixel_.size(), texture_count_pixel));
+         texture_cache_->WriteActiveTextureSRVKeys(current_texture_srv_keys_pixel_.data(),
+                                                   textures_pixel->data(), texture_count_pixel);
++        current_texture_srv_keys_generation_pixel_ = texture_bindings_generation;
+       }
+       for (size_t i = 0; i < sampler_count_pixel; ++i) {
+         descriptor_indices[(*samplers_pixel)[i].bindless_descriptor_index] =
+@@ -4378,6 +4437,7 @@
+           std::max(current_texture_srv_keys_vertex_.size(), texture_count_vertex));
+       texture_cache_->WriteActiveTextureSRVKeys(current_texture_srv_keys_vertex_.data(),
+                                                 textures_vertex.data(), texture_count_vertex);
++      current_texture_srv_keys_generation_vertex_ = texture_bindings_generation;
+       bindful_textures_written_vertex_ = true;
+       current_graphics_root_up_to_date_ &=
+           ~(1u << current_graphics_root_bindful_extras_.textures_vertex);
+@@ -4396,6 +4456,7 @@
+           std::max(current_texture_srv_keys_pixel_.size(), texture_count_pixel));
+       texture_cache_->WriteActiveTextureSRVKeys(current_texture_srv_keys_pixel_.data(),
+                                                 textures_pixel->data(), texture_count_pixel);
++      current_texture_srv_keys_generation_pixel_ = texture_bindings_generation;
+       bindful_textures_written_pixel_ = true;
+       current_graphics_root_up_to_date_ &=
+           ~(1u << current_graphics_root_bindful_extras_.textures_pixel);
+--- a/src/gpu/xenos/d3d12/command_processor.h
++++ b/src/gpu/xenos/d3d12/command_processor.h
+@@ -727,10 +727,15 @@
+    */
+   std::vector<D3D12TextureCache::TextureSRVKey> current_texture_srv_keys_vertex_;
+   std::vector<D3D12TextureCache::TextureSRVKey> current_texture_srv_keys_pixel_;
++  /** Texture cache binding generations the stored SRV keys were last verified against. */
++  u32 current_texture_srv_keys_generation_vertex_ = UINT32_MAX;
++  u32 current_texture_srv_keys_generation_pixel_ = UINT32_MAX;
+   std::vector<D3D12TextureCache::SamplerParameters> current_samplers_vertex_;
+   std::vector<D3D12TextureCache::SamplerParameters> current_samplers_pixel_;
+   std::vector<u32> current_sampler_bindless_indices_vertex_;
+   std::vector<u32> current_sampler_bindless_indices_pixel_;
++  std::vector<u64> current_sampler_bindless_parameters_vertex_;
++  std::vector<u64> current_sampler_bindless_parameters_pixel_;
+ 
+   D3D12_GPU_DESCRIPTOR_HANDLE gpu_handle_shared_memory_srv_and_edram_;
+   D3D12_GPU_DESCRIPTOR_HANDLE gpu_handle_shared_memory_uav_and_edram_;
+--- a/src/gpu/xenos/d3d12/render_target_cache.cpp
++++ b/src/gpu/xenos/d3d12/render_target_cache.cpp
+@@ -980,6 +980,7 @@
+ 
+ void D3D12RenderTargetCache::BeginSubmission() {
+   InvalidateCommandListRenderTargets();
++  InvalidateUpdateState();
+   // ExecuteCommandLists is a full UAV barrier.
+   if (edram_buffer_modification_status_ != EDRAMBufferModificationStatus::kUnmodified) {
+     REX_ASSERT(edram_buffer_state_ == D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+@@ -998,6 +999,10 @@
+   }
+   switch (GetPath()) {
+     case Path::kHostRenderTargets: {
++      if (IsLastUpdateRepeated() && are_current_command_list_render_targets_valid_) {
++        REX_PERF_INC("render_target_update_fast_paths");
++        break;
++      }
+       RenderTarget* const* depth_and_color_render_targets = GetLastUpdateAccumulatedRenderTargets();
+       PerformStencilRestores();
+       PerformTransfersAndResolveClears(1 + xenos::kMaxColorRenderTargets,
+@@ -1097,6 +1102,7 @@
+ bool D3D12RenderTargetCache::Resolve(IPhysicalMemory& memory, D3D12SharedMemory& shared_memory,
+                                      D3D12TextureCache& texture_cache, u32& written_address_out,
+                                      u32& written_length_out) {
++  InvalidateUpdateState();
+   written_address_out = 0;
+   written_length_out = 0;
+ 
+--- a/src/gpu/xenos/d3d12/texture_cache.cpp
++++ b/src/gpu/xenos/d3d12/texture_cache.cpp
+@@ -569,6 +569,18 @@
+     const D3D12Shader::SamplerBinding& binding) const {
+   const auto& regs = GetRegisterFile();
+   xenos::TextureFetch fetch = regs.GetTextureFetch(binding.fetch_constant);
++  const i32 anisotropic_override = command_processor_.GetGraphicsDriver().GetAnisotropicOverride();
++  SamplerCacheEntry& cache_entry = sampler_cache_[binding.fetch_constant];
++  if (cache_entry.valid && cache_entry.mag_filter == binding.mag_filter &&
++      cache_entry.min_filter == binding.min_filter &&
++      cache_entry.mip_filter == binding.mip_filter &&
++      cache_entry.aniso_filter == binding.aniso_filter &&
++      cache_entry.anisotropic_override == anisotropic_override &&
++      cache_entry.fetch.dword_0 == fetch.dword_0 && cache_entry.fetch.dword_1 == fetch.dword_1 &&
++      cache_entry.fetch.dword_2 == fetch.dword_2 && cache_entry.fetch.dword_3 == fetch.dword_3 &&
++      cache_entry.fetch.dword_4 == fetch.dword_4 && cache_entry.fetch.dword_5 == fetch.dword_5) {
++    return cache_entry.parameters;
++  }
+ 
+   SamplerParameters parameters;
+ 
+@@ -610,7 +622,6 @@
+   xenos::AnisoFilter aniso_filter = binding.aniso_filter == xenos::AnisoFilter::kUseFetchConst
+                                         ? fetch.aniso_filter
+                                         : binding.aniso_filter;
+-  i32 anisotropic_override = command_processor_.GetGraphicsDriver().GetAnisotropicOverride();
+   if (anisotropic_override > -1 && anisotropic_override < 6 && has_mips && !mip_base_map &&
+       min_mag_linear && mip_filter_bilinear_or_trilinear) {
+     aniso_filter = static_cast<xenos::AnisoFilter>(anisotropic_override);
+@@ -628,6 +639,14 @@
+   }
+   parameters.mip_base_map = mip_base_map;
+ 
++  cache_entry.parameters = parameters;
++  cache_entry.fetch = fetch;
++  cache_entry.anisotropic_override = anisotropic_override;
++  cache_entry.mag_filter = binding.mag_filter;
++  cache_entry.min_filter = binding.min_filter;
++  cache_entry.mip_filter = binding.mip_filter;
++  cache_entry.aniso_filter = binding.aniso_filter;
++  cache_entry.valid = true;
+   return parameters;
+ }
+ 
+--- a/src/gpu/xenos/d3d12/texture_cache.h
++++ b/src/gpu/xenos/d3d12/texture_cache.h
+@@ -274,12 +274,23 @@
+     }
+ 
+     u32 GetSRVDescriptorIndex(SRVDescriptorKey descriptor_key) const {
++      if (last_srv_descriptor_index_ != UINT32_MAX &&
++          last_srv_descriptor_key_ == descriptor_key) {
++        return last_srv_descriptor_index_;
++      }
+       auto it = srv_descriptors_.find(descriptor_key);
+-      return it != srv_descriptors_.cend() ? it->second : UINT32_MAX;
++      if (it == srv_descriptors_.cend()) {
++        return UINT32_MAX;
++      }
++      last_srv_descriptor_key_ = descriptor_key;
++      last_srv_descriptor_index_ = it->second;
++      return it->second;
+     }
+ 
+     void AddSRVDescriptorIndex(SRVDescriptorKey descriptor_key, u32 descriptor_index) {
+       srv_descriptors_.emplace(descriptor_key, descriptor_index);
++      last_srv_descriptor_key_ = descriptor_key;
++      last_srv_descriptor_index_ = descriptor_index;
+     }
+ 
+    private:
+@@ -289,6 +300,8 @@
+ 
+     /** Bindful uses the non shader visible cache, bindless the global shader visible heap. */
+     std::unordered_map<SRVDescriptorKey, u32, SRVDescriptorKey::Hasher> srv_descriptors_;
++    mutable SRVDescriptorKey last_srv_descriptor_key_;
++    mutable u32 last_srv_descriptor_index_ = UINT32_MAX;
+   };
+ 
+   static constexpr u32 kSRVDescriptorCachePageSize = 65536;
+@@ -438,6 +451,19 @@
+ 
+   static constexpr const HostFormat (&kHostFormats)[64] = texture_host_formats::kHostFormats;
+ 
++  /** Last sampler built for a fetch constant, reused when all inputs are unchanged. */
++  struct SamplerCacheEntry {
++    SamplerParameters parameters;
++    xenos::TextureFetch fetch = {};
++    i32 anisotropic_override = INT32_MIN;
++    xenos::TextureFilter mag_filter = xenos::TextureFilter::kUseFetchConst;
++    xenos::TextureFilter min_filter = xenos::TextureFilter::kUseFetchConst;
++    xenos::TextureFilter mip_filter = xenos::TextureFilter::kUseFetchConst;
++    xenos::AnisoFilter aniso_filter = xenos::AnisoFilter::kUseFetchConst;
++    bool valid = false;
++  };
++  mutable std::array<SamplerCacheEntry, xenos::kTextureFetchConstantCount> sampler_cache_;
++
+   D3D12CommandProcessor& command_processor_;
+   bool bindless_resources_used_;
+ 
+--- a/src/gpu/xenos/pipeline/render_target/cache.cpp
++++ b/src/gpu/xenos/pipeline/render_target/cache.cpp
+@@ -10,6 +10,7 @@
+  */
+ 
+ #include <algorithm>
++#include <bit>
+ #include <cmath>
+ #include <cstring>
+ #include <iterator>
+@@ -362,6 +363,8 @@
+   ownership_ranges_.clear();
+   render_targets_.clear();
+   render_targets_host_memory_usage_ = 0;
++  ++render_targets_generation_;
++  last_update_state_valid_ = false;
+   REX_PERF_SET("render_targets_live", 0);
+   REX_PERF_SET("render_target_memory_bytes", 0);
+ }
+@@ -371,6 +374,7 @@
+ }
+ 
+ void RenderTargetCache::ClearCache() {
++  InvalidateUpdateState();
+   if (!render_targets_.empty()) {
+     std::unordered_set<RenderTargetKey, RenderTargetKey::Hasher> used_render_targets;
+     ForEachEDRAMOwner([&](RenderTargetKey owner) { used_render_targets.emplace(owner); });
+@@ -387,6 +391,7 @@
+           render_targets_.erase(it);
+         }
+       }
++      ++render_targets_generation_;
+       REX_PERF_SET("render_targets_live", static_cast<i64>(render_targets_.size()));
+       REX_PERF_SET("render_target_memory_bytes",
+                    static_cast<i64>(render_targets_host_memory_usage_));
+@@ -404,8 +409,145 @@
+                                const Shader* pixel_shader) {
+   const xenos::RegisterFile& regs = GetRegisterFile();
+   bool interlock_barrier_only = GetPath() == Path::kPixelShaderInterlock;
++
++  bool uses_vertex_extent = false;
++  if (!interlock_barrier_only && settings_.execute_unclipped_draw_vs_on_cpu.Get()) {
++    auto pa_cl_clip_cntl = regs.Get<xenos::reg::PA_CL_CLIP_CNTL>();
++    if (pa_cl_clip_cntl.clip_disable) {
++      if (settings_.execute_unclipped_draw_vs_on_cpu_with_scissor.Get()) {
++        uses_vertex_extent = true;
++      } else {
++        auto pa_sc_window_offset = regs.Get<xenos::reg::PA_SC_WINDOW_OFFSET>();
++        auto pa_sc_window_scissor_br = regs.Get<xenos::reg::PA_SC_WINDOW_SCISSOR_BR>();
++        const bool scissor_window_offset =
++            !regs.Get<xenos::reg::PA_SC_WINDOW_SCISSOR_TL>().window_offset_disable;
++        auto pa_sc_screen_scissor_br = regs.Get<xenos::reg::PA_SC_SCREEN_SCISSOR_BR>();
++        i32 scissor_bottom = static_cast<i32>(pa_sc_window_scissor_br.br_y);
++        i32 scissor_right = static_cast<i32>(pa_sc_window_scissor_br.br_x);
++        if (scissor_window_offset) {
++          scissor_bottom += pa_sc_window_offset.window_y_offset;
++          scissor_right += pa_sc_window_offset.window_x_offset;
++        }
++        scissor_bottom = std::min(scissor_bottom, static_cast<i32>(pa_sc_screen_scissor_br.br_y));
++        scissor_right = std::min(scissor_right, static_cast<i32>(pa_sc_screen_scissor_br.br_x));
++        uses_vertex_extent = scissor_bottom >= static_cast<i32>(xenos::kTexture2DCubeMaxWidthHeight) ||
++                              scissor_right >= static_cast<i32>(xenos::kTexture2DCubeMaxWidthHeight);
++      }
++    }
++  }
++
+   last_update_transfer_skipped_ = false;
+   ResetStencilRestores();
++  if (!interlock_barrier_only && !uses_vertex_extent && last_update_state_valid_ &&
++      last_update_external_generation_ == external_state_generation_ &&
++      last_update_inputs_.vertex_shader == &vertex_shader &&
++      last_update_inputs_.pixel_shader == pixel_shader &&
++      last_update_inputs_.normalized_depth_control ==
++          std::bit_cast<u32>(normalized_depth_control) &&
++      last_update_inputs_.normalized_color_mask == normalized_color_mask &&
++      last_update_inputs_.is_rasterization_done == (is_rasterization_done ? 1u : 0u) &&
++      last_update_inputs_.render_targets_generation == render_targets_generation_) {
++    const UpdateInputs& last = last_update_inputs_;
++    auto reg_equals = [&regs](xenos::Register reg, u32 value) {
++      return regs[std::to_underlying(reg)] == value;
++    };
++    bool registers_match =
++        reg_equals(xenos::Register::RB_SURFACE_INFO, last.rb_surface_info) &&
++        reg_equals(xenos::Register::RB_DEPTH_INFO, last.rb_depth_info) &&
++        reg_equals(xenos::Register::RB_COLORCONTROL, last.rb_color_control) &&
++        reg_equals(xenos::Register::RB_STENCILREFMASK, last.rb_stencilrefmask) &&
++        reg_equals(xenos::Register::RB_STENCILREFMASK_BF, last.rb_stencilrefmask_bf) &&
++        reg_equals(xenos::Register::PA_SC_VIZ_QUERY, last.pa_sc_viz_query) &&
++        reg_equals(xenos::Register::PA_SC_WINDOW_OFFSET, last.pa_sc_window_offset) &&
++        reg_equals(xenos::Register::PA_SC_WINDOW_SCISSOR_BR, last.pa_sc_window_scissor_br) &&
++        reg_equals(xenos::Register::PA_SC_WINDOW_SCISSOR_TL, last.pa_sc_window_scissor_tl) &&
++        reg_equals(xenos::Register::PA_SC_SCREEN_SCISSOR_BR, last.pa_sc_screen_scissor_br) &&
++        reg_equals(xenos::Register::PA_CL_CLIP_CNTL, last.pa_cl_clip_cntl) &&
++        reg_equals(xenos::Register::PA_SU_SC_MODE_CNTL, last.pa_su_sc_mode_cntl) &&
++        reg_equals(xenos::Register::PA_SU_VTX_CNTL, last.pa_su_vtx_cntl) &&
++        reg_equals(xenos::Register::PA_CL_VTE_CNTL, last.pa_cl_vte_cntl) &&
++        reg_equals(xenos::Register::PA_CL_VPORT_YOFFSET, last.pa_cl_vport_yoffset) &&
++        reg_equals(xenos::Register::PA_CL_VPORT_YSCALE, last.pa_cl_vport_yscale) &&
++        reg_equals(xenos::Register::VGT_DRAW_INITIATOR, last.vgt_draw_initiator) &&
++        reg_equals(xenos::Register::VGT_OUTPUT_PATH_CNTL, last.vgt_output_path_cntl) &&
++        reg_equals(xenos::Register::VGT_DMA_SIZE, last.vgt_dma_size) &&
++        reg_equals(xenos::Register::VGT_DMA_BASE, last.vgt_dma_base) &&
++        reg_equals(xenos::Register::VGT_MULTI_PRIM_IB_RESET_INDX,
++                   last.vgt_multi_prim_ib_reset_indx) &&
++        reg_equals(xenos::Register::VGT_INDX_OFFSET, last.vgt_indx_offset) &&
++        reg_equals(xenos::Register::VGT_MIN_VTX_INDX, last.vgt_min_vtx_indx) &&
++        reg_equals(xenos::Register::VGT_MAX_VTX_INDX, last.vgt_max_vtx_indx) &&
++        reg_equals(xenos::Register::PA_SU_POINT_MINMAX, last.pa_su_point_minmax) &&
++        reg_equals(xenos::Register::PA_SU_POINT_SIZE, last.pa_su_point_size);
++    for (u32 i = 0; registers_match && i < xenos::kMaxColorRenderTargets; ++i) {
++      registers_match =
++          reg_equals(xenos::reg::RB_COLOR_INFO::kRTRegisterIndices[i], last.rb_color_info[i]) &&
++          reg_equals(xenos::reg::RB_BLENDCONTROL::kRTRegisterIndices[i],
++                     last.rb_blendcontrol[i]);
++    }
++    if (registers_match) {
++      for (auto& transfers : last_update_transfers_) {
++        transfers.clear();
++      }
++      last_update_repeated_ = true;
++      REX_PERF_INC("render_target_update_repeats");
++      return true;
++    }
++  }
++
++  UpdateInputs update_inputs;
++  update_inputs.vertex_shader = &vertex_shader;
++  update_inputs.pixel_shader = pixel_shader;
++  update_inputs.normalized_depth_control = std::bit_cast<u32>(normalized_depth_control);
++  update_inputs.normalized_color_mask = normalized_color_mask;
++  update_inputs.is_rasterization_done = is_rasterization_done ? 1 : 0;
++  update_inputs.rb_surface_info = regs[std::to_underlying(xenos::Register::RB_SURFACE_INFO)];
++  update_inputs.rb_depth_info = regs[std::to_underlying(xenos::Register::RB_DEPTH_INFO)];
++  for (u32 i = 0; i < xenos::kMaxColorRenderTargets; ++i) {
++    update_inputs.rb_color_info[i] =
++        regs[std::to_underlying(xenos::reg::RB_COLOR_INFO::kRTRegisterIndices[i])];
++    update_inputs.rb_blendcontrol[i] =
++        regs[std::to_underlying(xenos::reg::RB_BLENDCONTROL::kRTRegisterIndices[i])];
++  }
++  update_inputs.rb_color_control = regs[std::to_underlying(xenos::Register::RB_COLORCONTROL)];
++  update_inputs.rb_stencilrefmask =
++      regs[std::to_underlying(xenos::Register::RB_STENCILREFMASK)];
++  update_inputs.rb_stencilrefmask_bf =
++      regs[std::to_underlying(xenos::Register::RB_STENCILREFMASK_BF)];
++  update_inputs.pa_sc_viz_query = regs[std::to_underlying(xenos::Register::PA_SC_VIZ_QUERY)];
++  update_inputs.pa_sc_window_offset =
++      regs[std::to_underlying(xenos::Register::PA_SC_WINDOW_OFFSET)];
++  update_inputs.pa_sc_window_scissor_br =
++      regs[std::to_underlying(xenos::Register::PA_SC_WINDOW_SCISSOR_BR)];
++  update_inputs.pa_sc_window_scissor_tl =
++      regs[std::to_underlying(xenos::Register::PA_SC_WINDOW_SCISSOR_TL)];
++  update_inputs.pa_sc_screen_scissor_br =
++      regs[std::to_underlying(xenos::Register::PA_SC_SCREEN_SCISSOR_BR)];
++  update_inputs.pa_cl_clip_cntl = regs[std::to_underlying(xenos::Register::PA_CL_CLIP_CNTL)];
++  update_inputs.pa_su_sc_mode_cntl =
++      regs[std::to_underlying(xenos::Register::PA_SU_SC_MODE_CNTL)];
++  update_inputs.pa_su_vtx_cntl = regs[std::to_underlying(xenos::Register::PA_SU_VTX_CNTL)];
++  update_inputs.pa_cl_vte_cntl = regs[std::to_underlying(xenos::Register::PA_CL_VTE_CNTL)];
++  update_inputs.pa_cl_vport_yoffset =
++      regs[std::to_underlying(xenos::Register::PA_CL_VPORT_YOFFSET)];
++  update_inputs.pa_cl_vport_yscale =
++      regs[std::to_underlying(xenos::Register::PA_CL_VPORT_YSCALE)];
++  update_inputs.vgt_draw_initiator =
++      regs[std::to_underlying(xenos::Register::VGT_DRAW_INITIATOR)];
++  update_inputs.vgt_output_path_cntl =
++      regs[std::to_underlying(xenos::Register::VGT_OUTPUT_PATH_CNTL)];
++  update_inputs.vgt_dma_size = regs[std::to_underlying(xenos::Register::VGT_DMA_SIZE)];
++  update_inputs.vgt_dma_base = regs[std::to_underlying(xenos::Register::VGT_DMA_BASE)];
++  update_inputs.vgt_multi_prim_ib_reset_indx =
++      regs[std::to_underlying(xenos::Register::VGT_MULTI_PRIM_IB_RESET_INDX)];
++  update_inputs.vgt_indx_offset = regs[std::to_underlying(xenos::Register::VGT_INDX_OFFSET)];
++  update_inputs.vgt_min_vtx_indx = regs[std::to_underlying(xenos::Register::VGT_MIN_VTX_INDX)];
++  update_inputs.vgt_max_vtx_indx = regs[std::to_underlying(xenos::Register::VGT_MAX_VTX_INDX)];
++  update_inputs.pa_su_point_minmax =
++      regs[std::to_underlying(xenos::Register::PA_SU_POINT_MINMAX)];
++  update_inputs.pa_su_point_size =
++      regs[std::to_underlying(xenos::Register::PA_SU_POINT_SIZE)];
++  update_inputs.render_targets_generation = render_targets_generation_;
+ 
+   auto rb_surface_info = regs.Get<xenos::reg::RB_SURFACE_INFO>();
+   xenos::MSAASamples msaa_samples = rb_surface_info.msaa_samples;
+@@ -510,6 +652,8 @@
+   }
+ 
+   if (!depth_and_color_rts_used_bits) {
++    last_update_repeated_ = false;
++    last_update_state_valid_ = false;
+     std::ranges::fill(last_update_used_render_targets_, nullptr);
+     if (are_accumulated_render_targets_valid_) {
+       for (const RenderTarget* render_target : last_update_accumulated_render_targets_) {
+@@ -563,6 +707,11 @@
+                      << (((rts_are_64bpp >> rt_base_last.second) & 1) ^ 1));
+   }
+ 
++  if (render_target_lookup_generation_ != render_targets_generation_) {
++    std::fill(std::begin(render_target_lookup_targets_), std::end(render_target_lookup_targets_),
++              nullptr);
++    render_target_lookup_generation_ = render_targets_generation_;
++  }
+   RenderTargetKey rt_keys[1 + xenos::kMaxColorRenderTargets];
+   RenderTarget* rts[1 + xenos::kMaxColorRenderTargets];
+   u32 rt_lengths_tiles[1 + xenos::kMaxColorRenderTargets];
+@@ -581,9 +730,25 @@
+     rt_key.is_depth = rt_bit_index == 0;
+     rt_key.resource_format = resource_formats[rt_bit_index];
+     if (!interlock_barrier_only) {
+-      RenderTarget* render_target = GetOrCreateRenderTarget(rt_key);
+-      if (!render_target) {
+-        return false;
++      RenderTarget* render_target;
++      if (render_target_lookup_targets_[rt_bit_index] != nullptr &&
++          render_target_lookup_keys_[rt_bit_index] == rt_key) {
++        render_target = render_target_lookup_targets_[rt_bit_index];
++        REX_ASSERT(render_target->GetKey() == rt_key);
++        render_target->SetLastUseFrame(GetRenderTargetUseFrame());
++      } else {
++        u32 render_targets_generation_before = render_targets_generation_;
++        render_target = GetOrCreateRenderTarget(rt_key);
++        if (!render_target) {
++          return false;
++        }
++        if (render_targets_generation_ != render_targets_generation_before) {
++          std::fill(std::begin(render_target_lookup_targets_),
++                    std::end(render_target_lookup_targets_), nullptr);
++          render_target_lookup_generation_ = render_targets_generation_;
++        }
++        render_target_lookup_keys_[rt_bit_index] = rt_key;
++        render_target_lookup_targets_[rt_bit_index] = render_target;
+       }
+       rts[rt_bit_index] = render_target;
+     }
+@@ -598,6 +763,7 @@
+   }
+ 
+   if (interlock_barrier_only) {
++    last_update_state_valid_ = false;
+     // The full barrier may clear the ownership map, so check for an overlap needing it first.
+     bool interlock_barrier_needed = false;
+     for (u32 i = 0; i < edram_bases_sorted_count; ++i) {
+@@ -615,10 +781,35 @@
+ 
+   // Transfers are assumed to succeed from here on, even if the implementation fails them.
+ 
+-  u32 overwritten_rts = interlock_barrier_only
+-                            ? 0
+-                            : GetOverwrittenRenderTargets(regs, normalized_depth_control,
+-                                                          normalized_color_mask, pixel_shader);
++  u32 overwritten_rts =
++      interlock_barrier_only
++          ? 0
++          : GetOverwrittenRenderTargets(regs, normalized_depth_control, normalized_color_mask,
++                                        pixel_shader);
++  last_update_repeated_ = false;
++  if (!interlock_barrier_only && last_update_state_valid_ &&
++      last_update_external_generation_ == external_state_generation_ &&
++      last_update_stencil_enable_ == normalized_depth_control.stencil_enable &&
++      last_update_overwritten_rts_ == overwritten_rts &&
++      last_update_rts_used_bits_ == depth_and_color_rts_used_bits &&
++      last_update_rts_are_64bpp_ == rts_are_64bpp) {
++    bool same_render_targets = true;
++    for (u32 i = 0; i < 1 + xenos::kMaxColorRenderTargets; ++i) {
++      if (!(depth_and_color_rts_used_bits & (static_cast<u32>(1) << i))) {
++        continue;
++      }
++      if (last_update_rts_[i] != rts[i] || last_update_rt_keys_[i] != rt_keys[i] ||
++          last_update_rt_lengths_tiles_[i] != rt_lengths_tiles[i]) {
++        same_render_targets = false;
++        break;
++      }
++    }
++    if (same_render_targets) {
++      REX_PERF_INC("render_target_update_repeats");
++      last_update_repeated_ = true;
++      return true;
++    }
++  }
+   // One draw writes depth and stencil in a transfer, so both are cut or neither.
+   constexpr u32 kOverwrittenDepthStencil = kOverwrittenDepth | kOverwrittenStencil;
+   if (!IsStencilDeferred() &&
+@@ -670,6 +861,7 @@
+   }
+ 
+   if (interlock_barrier_only) {
++    last_update_state_valid_ = false;
+     return true;
+   }
+ 
+@@ -731,6 +923,25 @@
+                            last_update_accumulated_render_targets_[0]->GetKey());
+   }
+ 
++  last_update_state_valid_ = true;
++  last_update_inputs_ = update_inputs;
++  last_update_external_generation_ = external_state_generation_;
++  last_update_stencil_enable_ = normalized_depth_control.stencil_enable;
++  last_update_overwritten_rts_ = overwritten_rts;
++  last_update_rts_used_bits_ = depth_and_color_rts_used_bits;
++  last_update_rts_are_64bpp_ = rts_are_64bpp;
++  for (u32 i = 0; i < 1 + xenos::kMaxColorRenderTargets; ++i) {
++    if (depth_and_color_rts_used_bits & (static_cast<u32>(1) << i)) {
++      last_update_rts_[i] = rts[i];
++      last_update_rt_keys_[i] = rt_keys[i];
++      last_update_rt_lengths_tiles_[i] = rt_lengths_tiles[i];
++    } else {
++      last_update_rts_[i] = nullptr;
++      last_update_rt_keys_[i] = RenderTargetKey();
++      last_update_rt_lengths_tiles_[i] = 0;
++    }
++  }
++
+   return true;
+ }
+ 
+@@ -1199,6 +1410,7 @@
+   RenderTarget* render_target = node.mapped().get();
+   render_target->SetKey(key);
+   render_targets_.insert(std::move(node));
++  ++render_targets_generation_;
+   REXGPU_DEBUG("Reusing render target {} as {}", old_key.GetDebugName(), key.GetDebugName());
+   REX_PERF_INC("render_targets_reused");
+   RenderTargetReused(*render_target, old_key);
+--- a/src/gpu/xenos/pipeline/render_target/cache.h
++++ b/src/gpu/xenos/pipeline/render_target/cache.h
+@@ -149,6 +149,12 @@
+   bool IsLastUpdateTransferSkipped() const { return last_update_transfer_skipped_; }
+ 
+   /**
++   * True when the last Update had the same derived inputs as the one before it and changed
++   * nothing, so the implementation can skip its post-update work too.
++   */
++  bool IsLastUpdateRepeated() const { return last_update_repeated_; }
++
++  /**
+    * Returns a mask where bit 0 is set when a depth render target is bound on the host and bits 1
+    * and up are set for bound color render targets. The mask has one bit per bound render target.
+    *
+@@ -507,7 +513,10 @@
+     return stencil_restore_transfers_;
+   }
+ 
+-  void ResetAccumulatedRenderTargets() { are_accumulated_render_targets_valid_ = false; }
++  void ResetAccumulatedRenderTargets() {
++    are_accumulated_render_targets_valid_ = false;
++    InvalidateUpdateState();
++  }
+   RenderTarget* const* GetLastUpdateAccumulatedRenderTargets() const {
+     REX_ASSERT(GetPath() == Path::kHostRenderTargets);
+     return last_update_accumulated_render_targets_;
+@@ -584,6 +593,12 @@
+   /** Clears the ownership ranges after a barrier committed interlocked writes to all EDRAM. */
+   void PixelShaderInterlockFullEDRAMBarrierPlaced();
+ 
++  /** Makes the next Update run in full because state it reads changed outside Update. */
++  void InvalidateUpdateState() {
++    ++external_state_generation_;
++    last_update_state_valid_ = false;
++  }
++
+  private:
+   const xenos::RegisterFile& register_file_;
+   const XenosSettings& settings_;
+@@ -775,6 +790,64 @@
+   bool last_update_transfer_skipped_ = false;
+   std::vector<RenderTarget*> stencil_restore_render_targets_;
+   std::vector<std::vector<Transfer>> stencil_restore_transfers_;
++
++  /** Bumped when render targets may be removed or given new keys. */
++  u32 render_targets_generation_ = 0;
++  /** Bumped when state read by Update changes outside Update. */
++  u32 external_state_generation_ = 0;
++  /** Per-slot lookup cache for GetOrCreateRenderTarget, valid for one target generation. */
++  u32 render_target_lookup_generation_ = UINT32_MAX;
++  RenderTargetKey render_target_lookup_keys_[1 + xenos::kMaxColorRenderTargets];
++  RenderTarget* render_target_lookup_targets_[1 + xenos::kMaxColorRenderTargets] = {};
++  /** Register and argument snapshot of the last full Update for an early repeat check. */
++  struct UpdateInputs {
++    const Shader* vertex_shader = nullptr;
++    const Shader* pixel_shader = nullptr;
++    u32 normalized_depth_control = 0;
++    u32 normalized_color_mask = 0;
++    u32 is_rasterization_done = 0;
++    u32 rb_surface_info = 0;
++    u32 rb_depth_info = 0;
++    std::array<u32, xenos::kMaxColorRenderTargets> rb_color_info = {};
++    std::array<u32, xenos::kMaxColorRenderTargets> rb_blendcontrol = {};
++    u32 rb_color_control = 0;
++    u32 rb_stencilrefmask = 0;
++    u32 rb_stencilrefmask_bf = 0;
++    u32 pa_sc_viz_query = 0;
++    u32 pa_sc_window_offset = 0;
++    u32 pa_sc_window_scissor_br = 0;
++    u32 pa_sc_window_scissor_tl = 0;
++    u32 pa_sc_screen_scissor_br = 0;
++    u32 pa_cl_clip_cntl = 0;
++    u32 pa_su_sc_mode_cntl = 0;
++    u32 pa_su_vtx_cntl = 0;
++    u32 pa_cl_vte_cntl = 0;
++    u32 pa_cl_vport_yoffset = 0;
++    u32 pa_cl_vport_yscale = 0;
++    u32 vgt_draw_initiator = 0;
++    u32 vgt_output_path_cntl = 0;
++    u32 vgt_dma_size = 0;
++    u32 vgt_dma_base = 0;
++    u32 vgt_multi_prim_ib_reset_indx = 0;
++    u32 vgt_indx_offset = 0;
++    u32 vgt_min_vtx_indx = 0;
++    u32 vgt_max_vtx_indx = 0;
++    u32 pa_su_point_minmax = 0;
++    u32 pa_su_point_size = 0;
++    u32 render_targets_generation = 0;
++  };
++  UpdateInputs last_update_inputs_;
++  /** Snapshot of the last full Update, to skip a repeat with the same derived inputs. */
++  bool last_update_state_valid_ = false;
++  bool last_update_repeated_ = false;
++  u32 last_update_external_generation_ = 0;
++  u32 last_update_stencil_enable_ = 0;
++  u32 last_update_overwritten_rts_ = 0;
++  u32 last_update_rts_used_bits_ = 0;
++  u32 last_update_rts_are_64bpp_ = 0;
++  RenderTarget* last_update_rts_[1 + xenos::kMaxColorRenderTargets] = {};
++  RenderTargetKey last_update_rt_keys_[1 + xenos::kMaxColorRenderTargets];
++  u32 last_update_rt_lengths_tiles_[1 + xenos::kMaxColorRenderTargets] = {};
+ };
+ 
+ }  // namespace rex::gpu
+--- a/src/gpu/xenos/pipeline/texture/cache.cpp
++++ b/src/gpu/xenos/pipeline/texture/cache.cpp
+@@ -373,6 +373,7 @@
+       REX_ASSERT(found_texture_it->second.get() == texture);
+       textures_.erase(found_texture_it);
+     }
++    ClearTextureLookupCache();
+   }
+   if (destroyed_any) {
+     REX_PROFILE_PLOT("gpu/texture_cache/textures", textures_.size());
+@@ -562,9 +563,30 @@
+     u32 in_sync_check = outdated_check & texture_bindings_in_sync_;
+     while (rex::bit_scan_forward(in_sync_check, &index)) {
+       in_sync_check &= ~(UINT32_C(1) << index);
+-      if (IsTextureBindingOutdated(texture_bindings_[index])) {
+-        texture_bindings_in_sync_ &= ~(UINT32_C(1) << index);
++      TextureBinding& binding = texture_bindings_[index];
++      if (!IsTextureBindingOutdated(binding)) {
++        continue;
+       }
++      // The fetch constant is unchanged, so only the texture contents need reloading.
++      // Reuse the cached key, swizzles and conversion bits when all needed textures exist.
++      bool needs_texture = true;
++      bool needs_texture_signed = false;
++      if (IsSignedVersionSeparateForFormat(binding.key)) {
++        needs_texture = xenos::HasNonSignedComponent(binding.swizzled_signs);
++        needs_texture_signed = xenos::HasSignedComponent(binding.swizzled_signs);
++      }
++      if ((!needs_texture || binding.texture != nullptr) &&
++          (!needs_texture_signed || binding.texture_signed != nullptr)) {
++        REX_PERF_INC("texture_reloads_reusing_binding");
++        if (needs_texture) {
++          queue_pending_texture_load(binding.texture);
++        }
++        if (needs_texture_signed) {
++          queue_pending_texture_load(binding.texture_signed);
++        }
++        continue;
++      }
++      texture_bindings_in_sync_ &= ~(UINT32_C(1) << index);
+     }
+     u32 textures_remaining = used_texture_mask & ~texture_bindings_in_sync_;
+     while (rex::bit_scan_forward(textures_remaining, &index)) {
+@@ -700,6 +722,7 @@
+     }
+   }
+   if (bindings_changed) {
++    ++texture_bindings_generation_;
+     UpdateHostTextureBindings(bindings_changed);
+   }
+ }
+@@ -895,10 +918,31 @@
+ void TextureCache::DestroyAllTextures(bool from_destructor) {
+   ResetTextureBindings(from_destructor);
+   textures_.clear();
++  ClearTextureLookupCache();
+   REX_PROFILE_PLOT("gpu/texture_cache/textures", 0);
+ }
+ 
+ TextureCache::Texture* TextureCache::FindOrCreateTexture(TextureKey key) {
++  auto lookup_cache_slot = [](const TextureKey& lookup_key) -> u32 {
++    u32 word_0, word_1;
++    std::memcpy(&word_0, &lookup_key, sizeof(word_0));
++    std::memcpy(&word_1, reinterpret_cast<const u8*>(&lookup_key) + sizeof(word_0),
++                sizeof(word_1));
++    return ((word_0 * UINT32_C(2654435761)) ^ (word_1 * UINT32_C(2246822519))) >> 23;
++  };
++  auto find_in_lookup_cache = [this, &lookup_cache_slot](const TextureKey& lookup_key) -> Texture* {
++    const TextureLookupCacheEntry& entry = texture_lookup_cache_[lookup_cache_slot(lookup_key)];
++    return entry.texture != nullptr && entry.key == lookup_key ? entry.texture : nullptr;
++  };
++  auto add_to_lookup_cache = [this, &lookup_cache_slot](const TextureKey& lookup_key,
++                                                        Texture* texture) {
++    TextureLookupCacheEntry& entry = texture_lookup_cache_[lookup_cache_slot(lookup_key)];
++    entry.key = lookup_key;
++    entry.texture = texture;
++  };
++  if (Texture* texture = find_in_lookup_cache(key)) {
++    return texture;
++  }
+   if (IsDrawResolutionScaled() && key.tiled && IsScaledResolveSupportedForFormat(key)) {
+     xenos::GuestTextureLayout scaled_resolve_guest_layout = key.GetGuestLayout();
+     if ((scaled_resolve_guest_layout.base.level_data_extent_bytes &&
+@@ -910,6 +954,18 @@
+       key.scaled_resolve = 1;
+     }
+   }
++  if (Texture* texture = find_in_lookup_cache(key)) {
++    return texture;
++  }
++  {
++    auto found_texture_it = textures_.find(key);
++    if (found_texture_it != textures_.end()) {
++      Texture* texture = found_texture_it->second.get();
++      add_to_lookup_cache(key, texture);
++      return texture;
++    }
++  }
++  const TextureKey looked_up_key = key;
+ 
+   auto get_host_extent = [this, &key](u32& host_width_out, u32& host_height_out,
+                                       u32& host_depth_or_array_size_out) {
+@@ -986,9 +1042,16 @@
+     get_host_extent(host_width, host_height, host_depth_or_array_size);
+   }
+ 
+-  auto found_texture_it = textures_.find(key);
+-  if (found_texture_it != textures_.end()) {
+-    return found_texture_it->second.get();
++  if (!(key == looked_up_key)) {
++    if (Texture* texture = find_in_lookup_cache(key)) {
++      return texture;
++    }
++    auto found_texture_it = textures_.find(key);
++    if (found_texture_it != textures_.end()) {
++      Texture* texture = found_texture_it->second.get();
++      add_to_lookup_cache(key, texture);
++      return texture;
++    }
+   }
+ 
+   Texture* texture;
+@@ -1002,6 +1065,7 @@
+     texture = textures_.emplace(key, std::move(new_texture)).first->second.get();
+   }
+   REX_PROFILE_PLOT("gpu/texture_cache/textures", textures_.size());
++  add_to_lookup_cache(key, texture);
+   texture->LogAction("Created");
+   return texture;
+ }
+@@ -1341,6 +1405,9 @@
+     bindings_reset |= UINT32_C(1) << i;
+   }
+   texture_bindings_in_sync_ &= ~bindings_reset;
++  if (bindings_reset) {
++    ++texture_bindings_generation_;
++  }
+   if (!from_destructor && bindings_reset) {
+     UpdateHostTextureBindings(bindings_reset);
+   }
+--- a/src/gpu/xenos/pipeline/texture/cache.h
++++ b/src/gpu/xenos/pipeline/texture/cache.h
+@@ -490,6 +490,11 @@
+     u64 texture_signed_uid;
+   };
+   void GetActiveTextureBindingKey(u32 fetch_constant_index, ActiveTextureBindingKey& key_out) const;
++  /**
++   * Increases whenever active binding keys or their host views may have changed, so a cached copy
++   * of the keys at an older generation can be compared again.
++   */
++  u32 GetTextureBindingsGeneration() const { return texture_bindings_generation_; }
+   bool IsActiveTextureBindingKeyUpToDate(u32 fetch_constant_index,
+                                          const ActiveTextureBindingKey& key) const;
+ 
+@@ -767,6 +772,16 @@
+   u64 texture_uid_last_ = 0;
+ 
+   std::unordered_map<TextureKey, std::unique_ptr<Texture>, TextureKey::Hasher> textures_;
++  struct TextureLookupCacheEntry {
++    TextureKey key;
++    Texture* texture = nullptr;
++  };
++  std::array<TextureLookupCacheEntry, 512> texture_lookup_cache_;
++  void ClearTextureLookupCache() {
++    for (TextureLookupCacheEntry& entry : texture_lookup_cache_) {
++      entry.texture = nullptr;
++    }
++  }
+ 
+   u64 textures_total_host_memory_usage_ = 0;
+ 
+@@ -777,6 +792,7 @@
+   std::atomic<bool> texture_became_outdated_{false};
+ 
+   std::array<TextureBinding, xenos::kTextureFetchConstantCount> texture_bindings_;
++  u32 texture_bindings_generation_ = 0;
+   u32 texture_bindings_in_sync_ = 0;
+   /** Bindings to check for outdated textures at their next use. */
+   u32 texture_bindings_outdated_check_ = 0;
+--- a/src/gpu/xenos/shared_memory.cpp
++++ b/src/gpu/xenos/shared_memory.cpp
+@@ -483,7 +483,9 @@
+   }
+ 
+   // Allocate every range, valid or not: a resolve can make pages valid without allocating them.
+-  bool all_valid = true;
++  // Ranges that are already fully valid do not need to go through the bit scan.
++  merged_ranges_.clear();
++  merged_ranges_.reserve(non_empty_count);
+   for (size_t i = 0; i < count; ++i) {
+     u32 start = ranges[i].first;
+     u32 length = ranges[i].second;
+@@ -493,24 +495,24 @@
+     if (!AllocateHostGPUMemory(start, length)) {
+       return false;
+     }
+-    if (all_valid) {
+-      all_valid = AreAllPagesValidUnlocked(start, length);
++    if (AreAllPagesValidUnlocked(start, length)) {
++      continue;
+     }
++    merged_ranges_.push_back(ranges[i]);
+   }
+-  if (all_valid) {
++  if (merged_ranges_.empty()) {
+     return true;
+   }
+-
+-  merged_ranges_.clear();
+-  merged_ranges_.reserve(non_empty_count);
+-  for (size_t i = 0; i < count; ++i) {
+-    if (ranges[i].second) {
+-      merged_ranges_.push_back(ranges[i]);
+-    }
++  if (!std::is_sorted(merged_ranges_.begin(), merged_ranges_.end(),
++                      [](const std::pair<u32, u32>& a, const std::pair<u32, u32>& b) {
++                        return a.first < b.first;
++                      })) {
++    std::sort(
++        merged_ranges_.begin(), merged_ranges_.end(),
++        [](const std::pair<u32, u32>& a, const std::pair<u32, u32>& b) {
++          return a.first < b.first;
++        });
+   }
+-  std::sort(
+-      merged_ranges_.begin(), merged_ranges_.end(),
+-      [](const std::pair<u32, u32>& a, const std::pair<u32, u32>& b) { return a.first < b.first; });
+   size_t merged_write = 0;
+   for (size_t i = 1; i < merged_ranges_.size(); ++i) {
+     std::pair<u32, u32>& range_previous = merged_ranges_[merged_write];
+--- a/src/gpu/xenos/xenos_counters.h
++++ b/src/gpu/xenos/xenos_counters.h
+@@ -76,6 +76,9 @@
+     {"memexport_whole_memory_draws"},
+     {"memexport_index_snapshots"},
+     {"render_target_changes"},
++    {"render_target_update_repeats"},
++    {"render_target_update_fast_paths"},
++    {"texture_reloads_reusing_binding"},
+ });
+ 
+ /**

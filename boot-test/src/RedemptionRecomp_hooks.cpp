@@ -1,6 +1,7 @@
 // RedemptionRecomp - ReXGlue Recompiled Project
 
 #include <rex/logging/log_category.h>
+#include <rex/ppc/midasm.h>
 
 #include "generated/default/RedemptionRecomp_funcs.h"
 
@@ -22,6 +23,17 @@ REX_HOOK_RAW(xstart) {
   REXLOG_INFO("RedemptionRecomp: xstart hook entered");
   __imp__xstart(ctx, base);
 }
+
+// The swap target selection at 0x82C1F5BC uses `li r11,2` for the game's
+// 30 FPS mode. Its 60 FPS mode uses `li r11,1` (the same change as the
+// community Unlock FPS patch, byte 0x82C1F5BF). Set r11 to 1 after the
+// instruction so the game runs at 60 FPS with its normal time step.
+REX_MIDASM_HOOK(SetSwapTarget60, (PPCRegister& r11)) {
+  if (r11.u32 == 2) {
+    r11.u64 = 1;
+  }
+}
+REX_MIDASM_AT(SetSwapTarget60, 0x82C1F5BC, after, r11);
 
 // Wait loops such as sub_82C24CD0 poll by calling sub_82C1B988, which returns
 // nonzero while the target is not reached. Sleep briefly between polls instead

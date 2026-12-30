@@ -76,6 +76,8 @@ Each helper adds `tools/llvm/bin`, `tools/ninja`, and `tools/rexglue-sdk/win-amd
 | `build_base_test.ps1` | Build a separate base-game boot test under `boot-test/logs/base-project` with unpatched codegen and hardlinked base assets (no `default.xexp`). Needed because ReXGlue rejects base `default.xex` with TU9 generated code. Copies saves and shader cache from the main Debug build. |
 | `play.ps1` | Launch with the tested keyboard pad preset (`Return`=Start, `Space`=A, `Backspace`=B; hold 0.5 to 0.7 s) or `-MousePad` for LMB/RMB/MMB. Auto mode uses TU9 when ready; base mode uses the separate base build. `-DryRun` prints the command without launching. |
 | `run_smoke_test.ps1` | Repeatable desktop boot test for TU9 or base. Sends held mouse inputs, captures stage screenshots, checks the runtime log for fatal/error lines, and writes JSON and Markdown summaries under `boot-test/logs/`. Requires an existing single-player save. Base mode needs `build_base_test.ps1` first. Ran end-to-end on December 30, 2026 for TU9 (551.7 s, 9 stages) and base (542.4 s, 8 stages), both exit 0. `-DryRun` validates files without starting the game. |
+| `run_town_test.ps1` | Repeatable 300 s town performance test for TU9. Reaches Armadillo Station with held mouse inputs, always sends A (RMB) taps for `IntroSkipSeconds` (default 16 s) after accepting the saved game, waits `TownWaitSeconds` (default 175 s) in town, takes two CPU/thread samples 20 s apart, saves the perf counter CSV, thread lists, and screenshots, and writes a JSON/Markdown summary under `boot-test/logs/town-perf/`. The default target is the RelWithDebInfo build; use `-Exe` and `-RunDir` to test another Debug or RelWithDebInfo build folder (Release builds omit ReXGlue performance counters, so the CSV and exit limit do not work there). The summary fails if the last 600 frames do not match the town workload. Use `-RunSeconds`, `-IntroSkipSeconds`, `-TownWaitSeconds`, `-CpuSampleSeconds`, or `-ExtraArgs` to change the schedule or options. `-DryRun` validates files without starting the game. |
+| `build_xenos_patch.ps1` | Apply `patches/rexglue-sdk-0.16.1-rdr1-xenos-opt.patch` to a full ReXGlue v0.16.1 source checkout and build the patched `rexgpu-xenos-d3d12` DLL. Configures the SDK `win-amd64` preset, builds the Release or RelWithDebInfo target, and copies the DLL into the RedemptionRecomp build folder. Requires all SDK Git submodules; use `-CheckOnly` to verify the checkout, patch, and tools without building. |
 | `make_report.py` | Build a privacy-safe Markdown or JSON diagnostic report from a ReXGlue runtime log and optional smoke summary. Removes host paths, user IDs, adapter names, emails, and IP addresses. Tested against a debug log. |
 
 Examples:
@@ -85,6 +87,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\setup_tools.ps1 -Verif
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\build_base_test.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\play.ps1 -DryRun
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\run_smoke_test.ps1 -Mode tu9 -DryRun
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\run_town_test.ps1 -DryRun
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\run_town_test.ps1
 ```
 
 ```bash
