@@ -63,7 +63,7 @@ On PowerShell, use `. .\tools\env.ps1` instead of `source tools/env.sh`. On Comm
 
 ## Xenos performance patch (optional)
 
-`patches/rexglue-sdk-0.16.1-rdr1-xenos-opt.patch` changes 22 files under ReXGlue 0.16.1 `src/gpu/xenos` (916 insertions, 56 deletions), including 5 new host-shader wrappers for direct full resolve. It adds render-target update fast paths, vertex fetch and texture cache work reduction, shared memory upload improvements, and direct host full resolve for converting render-target resolves. It keeps CPU-written shared memory pages valid across frames (`gpu.xenos.clear_memory_page_state=false`, as in Xenia) and invalidates only the pages a CPU write touches (`gpu.xenos.exact_write_invalidation=true`). The stock ReXGlue 0.16.1 runtime DLLs still work; only `rexgpu-xenos-d3d12.dll` (or `rexgpu-xenos-d3d12rd.dll` for RelWithDebInfo) needs replacement.
+`patches/rexglue-sdk-0.16.1-rdr1-xenos-opt.patch` changes 26 files under ReXGlue 0.16.1 `src/gpu/xenos` (1,017 insertions, 68 deletions), including 5 new host-shader wrappers for direct full resolve. It adds render-target update, pipeline state and shader constant fast paths, state-register change tracking, vertex fetch and texture cache work reduction, shared memory upload improvements, and direct host full resolve for converting render-target resolves. It keeps CPU-written shared memory pages valid across frames (`gpu.xenos.clear_memory_page_state=false`, as in Xenia) and invalidates only the pages a CPU write touches (`gpu.xenos.exact_write_invalidation=true`). The stock ReXGlue 0.16.1 runtime DLLs still work; only `rexgpu-xenos-d3d12.dll` (or `rexgpu-xenos-d3d12rd.dll` for RelWithDebInfo) needs replacement.
 
 To build the patched DLL from a full ReXGlue v0.16.1 source checkout:
 
