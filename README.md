@@ -79,17 +79,18 @@ The SDK checkout must have all Git submodules initialized (`git -C <sdk> submodu
 
 ## Run
 
-From `boot-test/`:
+From `boot-test/`, use the Release build for play:
 
 ```bash
-out/build/win-amd64/Debug/RedemptionRecomp.exe \
+out/build/win-amd64/Release/RedemptionRecomp.exe \
   --title.game_root=assets \
   --runtime.title_memory_mb=0 \
   --title.update_root=title-update/tu9-altpatch \
-  --hid.mnk_mode=true
+  --hid.mnk_mode=true \
+  --hid.mnk_mouse=true
 ```
 
-`--runtime.title_memory_mb=0` removes the default 480 MiB title memory cap. `--hid.mnk_mode=true` makes the keyboard act as an Xbox controller. Hold keys for about 0.5 to 0.7 seconds: `Return` is Start, `Space` is A, and `Backspace` is B. Remove `--title.update_root=title-update/tu9-altpatch` when running without TU9. Use `out/build/win-amd64/Release/RedemptionRecomp.exe` to run the Release build.
+`--runtime.title_memory_mb=0` removes the default 480 MiB title memory cap. `--hid.mnk_mode=true` makes the keyboard act as an Xbox controller. Hold keys for about 0.5 to 0.7 seconds: `Return` is Start, `Space` is A, and `Backspace` is B. `W` or `Up` moves forward. `--hid.mnk_mouse=true` makes mouse motion turn the camera. Remove `--title.update_root=title-update/tu9-altpatch` when running without TU9. To use the latest patched graphics module with the Release build, run `tools\build_xenos_patch.ps1` with `-Config Release` first.
 
 For the tested launcher and input preset:
 
@@ -97,7 +98,7 @@ For the tested launcher and input preset:
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\play.ps1
 ```
 
-Use `-MousePad` for LMB=Start, RMB=A, MMB=B, or `-Mode base` to start the separate base build (run `tools\build_base_test.ps1` first). Add `-DryRun` to print the command without starting the game.
+The launcher uses the Release build for TU9 by default, enables mouse-look, and shows the selected build in its output. Add `-Config Debug` or `-Config RelWithDebInfo` to select another TU9 build, `-MousePad` for LMB=Start, RMB=A, MMB=B, or `-Mode base` to start the separate base build (run `tools\build_base_test.ps1` first). Base mode always uses its own Debug build. Add `-DryRun` to print the command without starting the game.
 
 ## 60 FPS mode
 
