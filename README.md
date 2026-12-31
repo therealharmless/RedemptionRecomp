@@ -2,7 +2,7 @@
 
 Boot test for translating the Xbox 360 release of Red Dead Redemption with ReXGlue 0.16.1. The goal is to check that the game executable translates to C++, builds, and starts on a PC. This is a boot test, not a playable port.
 
-The TU9 test reaches the main menu, plays the intro, runs in town, and uses the game's 60 FPS mode. See `boot-test/RESULTS.md` for the full results, `RELEASE_NOTES.md` for the v1.0.0 pre-release, and `boot-test/INPUTS.md` for input records. The project is under the BSD 3-Clause License; see `LICENSE` and `PROVENANCE.md` for scope and clean-room notes.
+The TU9 test reaches the main menu, plays the intro, runs in town, and uses the game's 60 FPS mode. See `boot-test/RESULTS.md` for the full results, `RELEASE_NOTES.md` for the v1.0.1 stable release, and `boot-test/INPUTS.md` for input records. The project is under the BSD 3-Clause License; see `LICENSE` and `PROVENANCE.md` for scope and clean-room notes.
 
 ## Game files are not included
 
