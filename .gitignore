@@ -11,6 +11,7 @@ boot-test/generated/
 boot-test/out/
 boot-test/logs/
 boot-test/title-update/
+dist/
 *.xex
 *.xexp
 *.iso

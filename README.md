@@ -22,7 +22,7 @@ The `patch0_xenon.rpf` in the published `2AAB34E2` package is defective. See `bo
 ## Requirements
 
 - Windows x64 PC with a Direct3D 12 GPU.
-- Visual Studio 2026 C++ build tools with the Windows SDK.
+- Visual Studio 2026 C++ build tools with the Windows SDK for source builds. The packaged GUI release ZIP bundles the needed C++ headers, Windows SDK headers and libraries, and runtime DLLs, so users of that ZIP do not need Visual Studio installed.
 - CMake 3.25 or newer, Ninja Multi-Config, Clang 22 or newer (tested with Clang 23.1.7), and Git.
 - ReXGlue SDK 0.16.1.
 - Python 3.10 or newer for the optional `tools/prepare_tu9.py` and `tools/make_report.py` helpers.
@@ -62,6 +62,8 @@ For the Release build, use `cmake --build --preset win-amd64-release -j 6` after
 On PowerShell, use `. .\tools\env.ps1` instead of `source tools/env.sh`. On Command Prompt, use `call tools\env.cmd`.
 
 To test the compilation from a window instead of the command line, run `python tools\recomp_gui.py`. Select your extracted game folder (with `default.xex`) and an optional title update `default.xexp`, then click **Test compilation**. The GUI runs codegen and the CMake build in a separate work folder (`boot-test\logs\gui-build` by default), shows the log, and reports the result. It needs the tools from `tools\setup_tools.ps1` and does not change `boot-test\assets`.
+
+To make a user-facing release package, run `python tools\build_gui_release.py`. It builds `dist/RedemptionRecomp-GUI-win-amd64.zip` with the frozen `RedemptionRecomp-GUI.exe`, the minimal Clang, Ninja, CMake, and ReXGlue SDK files, the project template, and a short usage README. It also bundles a small subset of the Microsoft C++ headers, Windows SDK headers and libraries, and redistributable runtime DLLs from the build machine, so the EXE can compile without Visual Studio installed. Users extract the ZIP, run the EXE, select their game folder and optional `default.xexp`, choose Release or RelWithDebInfo, and click **Test compilation**; the build goes into a `work` folder beside the EXE, and the runtime DLLs are copied beside the compiled executable. The build script needs Visual Studio Build Tools and the Windows SDK on the packaging machine to collect those files. Debug builds still need the developer Visual Studio setup. The ZIP is not tracked by Git.
 
 ## Xenos performance patch (optional)
 

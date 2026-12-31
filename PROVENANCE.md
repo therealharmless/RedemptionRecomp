@@ -36,6 +36,11 @@ belong to their respective owners. This project does not grant rights to them.
   committed.
 - LLVM/Clang, Ninja, SDL3, and the other runtime DLLs are external tools or
   dependencies. They are not committed here. Their own licenses apply.
+- The GUI release ZIP also bundles a minimal set of Microsoft C++ headers,
+  Windows SDK headers and libraries, and distributable Microsoft runtime DLLs.
+  Those files come from the build machine's Visual Studio Build Tools and
+  Windows SDK and are not committed to this repository. Microsoft's license
+  terms apply to them.
 - `reference/gtav-recomp` was cloned for reading only and is ignored by Git. No
   code from it was copied into this repository.
 - `tools/rexglue-sdk/win-amd64/include/rex/` is the public SDK header tree used
