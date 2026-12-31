@@ -6,7 +6,7 @@ The TU9 test reaches the main menu, plays the intro, runs in town, and uses the 
 
 ## Game files are not included
 
-This repository contains source code, project files, and documentation only. It does not include the disc dump, extracted game files, title updates, generated C++, build output, or logs. You must supply your own legally obtained Xbox 360 disc and title update.
+This repository contains source code, project files, and documentation only. It does not include the disc dump, extracted game files, title updates, generated C++, build output, or logs. You must supply your own legally obtained Xbox 360 disc (PAL/World region) and title update (TU9 version 2AAB34E2).
 
 Prepare these files before building:
 
