@@ -1,8 +1,9 @@
 """RedemptionRecomp compilation test GUI.
 
-Lets users pick their extracted game files (default.xex and an optional
-default.xexp title update patch) and run ReXGlue codegen plus the CMake build
-in a separate work folder. The log and the result are shown in the window.
+Lets users pick an extracted game folder or an Xbox 360 game ISO and an
+optional default.xexp file or raw tu00000001_00000000 title update package,
+then run ReXGlue codegen plus the CMake build in a separate work folder. The
+log and the result are shown in the window.
 
 Run with: python tools\\recomp_gui.py
 """
@@ -13,13 +14,17 @@ import argparse
 import os
 import queue
 import shutil
+import struct
 import subprocess
 import sys
 import threading
 import time
 import tkinter as tk
+from dataclasses import dataclass
 from pathlib import Path
 from tkinter import filedialog, messagebox, scrolledtext, ttk
+
+from prepare_tu9 import StfsPackage, Tu9Error
 
 
 def get_app_dir() -> Path:
@@ -85,6 +90,11 @@ SYSROOT_CHECKS = (
     Path("runtime/ucrtbase.dll"),
 )
 MSVC_COMPAT_VERSION = "19.52.37029"
+ISO_MAGIC = b"MICROSOFT*XBOX*MEDIA"
+ISO_SECTOR_SIZE = 2048
+ISO_VOLUME_OFFSETS = (0x10000, 0xFD90000, 0xFDA0000, 0x2080000, 0x2180000)
+ISO_MAX_DIRECTORY_SIZE = 16 * 1024 * 1024
+STFS_MAGIC = (b"CON ", b"LIVE", b"PIRS")
 
 
 class BuildError(Exception):
@@ -233,34 +243,170 @@ def portable_configure_args() -> list[str]:
     ]
 
 
-def resolve_game_files(game_dir: str, xexp_path: str) -> tuple[Path, Path | None]:
-    text = clean_path_text(game_dir)
+@dataclass(frozen=True)
+class GameSource:
+    path: Path
+    xex: Path | None = None
+    iso: Path | None = None
+    xexp: Path | None = None
+    xexp_package: Path | None = None
+
+    @property
+    def game_root(self) -> Path:
+        return self.xex.parent if self.xex is not None else self.path.parent
+
+
+def find_iso_entry(iso_path: Path, target_name: str) -> tuple[int, int] | None:
+    """Return the file offset and size of a root file in an Xbox 360 ISO."""
+    target = target_name.lower()
+    try:
+        file_size = iso_path.stat().st_size
+        with iso_path.open("rb") as handle:
+            for volume_offset in ISO_VOLUME_OFFSETS:
+                if volume_offset + 40 > file_size:
+                    continue
+                handle.seek(volume_offset)
+                header = handle.read(40)
+                if header[:20] != ISO_MAGIC:
+                    continue
+                root_sector, root_size = struct.unpack_from("<II", header, 20)
+                if not (0 < root_size <= ISO_MAX_DIRECTORY_SIZE):
+                    continue
+                for base in (volume_offset - 0x10000, volume_offset):
+                    if base < 0:
+                        continue
+                    root_offset = base + root_sector * ISO_SECTOR_SIZE
+                    if root_offset + root_size > file_size:
+                        continue
+                    handle.seek(root_offset)
+                    directory = handle.read(root_size)
+                    stack = [0]
+                    visited: set[int] = set()
+                    while stack:
+                        offset = stack.pop()
+                        if offset in visited or offset < 0 or offset + 14 > len(directory):
+                            continue
+                        visited.add(offset)
+                        if len(visited) > 4096:
+                            break
+                        left, right, sector, length, attrs, name_len = struct.unpack_from(
+                            "<HHIIBB", directory, offset
+                        )
+                        if right:
+                            stack.append(right * 4)
+                        if 0 < name_len <= 255 and offset + 14 + name_len <= len(directory):
+                            name = directory[
+                                offset + 14 : offset + 14 + name_len
+                            ].decode("ascii", errors="replace")
+                            if not (attrs & 0x10) and name.lower() == target and length > 0:
+                                data_offset = base + sector * ISO_SECTOR_SIZE
+                                if data_offset + length <= file_size:
+                                    return data_offset, length
+                        if left:
+                            stack.append(left * 4)
+    except OSError:
+        return None
+    return None
+
+
+def extract_iso_file(iso_path: Path, target_name: str, destination: Path, emit) -> None:
+    entry = find_iso_entry(iso_path, target_name)
+    if entry is None:
+        raise BuildError(f"{iso_path} is not a supported Xbox 360 game ISO with {target_name}.")
+    data_offset, length = entry
+    temp = destination.with_name(destination.name + ".tmp")
+    try:
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        with iso_path.open("rb") as source, temp.open("wb") as output:
+            source.seek(data_offset)
+            remaining = length
+            while remaining > 0:
+                chunk = source.read(min(1 << 20, remaining))
+                if not chunk:
+                    raise BuildError(f"Could not read {target_name} from {iso_path}.")
+                output.write(chunk)
+                remaining -= len(chunk)
+        os.replace(temp, destination)
+    except OSError as error:
+        raise BuildError(f"Could not extract {target_name} from {iso_path}: {error}") from error
+    finally:
+        if temp.exists():
+            temp.unlink(missing_ok=True)
+    emit(f"Extracted {destination.name} from {iso_path}")
+
+
+def extract_stfs_file(package_path: Path, entry_name: str, destination: Path, emit) -> None:
+    try:
+        package = StfsPackage.load(package_path)
+        data = package.read_entry(package.entry(entry_name))
+    except (Tu9Error, OSError) as error:
+        raise BuildError(f"Could not read {entry_name} from {package_path}: {error}") from error
+    if not data:
+        raise BuildError(f"{entry_name} in {package_path} is empty.")
+    temp = destination.with_name(destination.name + ".tmp")
+    try:
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        temp.write_bytes(data)
+        os.replace(temp, destination)
+    except OSError as error:
+        raise BuildError(f"Could not write {destination}: {error}") from error
+    finally:
+        if temp.exists():
+            temp.unlink(missing_ok=True)
+    emit(f"Extracted {entry_name} from {package_path}")
+
+
+def resolve_game_files(game_path_text: str, xexp_path: str) -> GameSource:
+    text = clean_path_text(game_path_text)
     if not text:
-        raise BuildError("Select the game folder that contains default.xex.")
-    folder = Path(text).expanduser()
+        raise BuildError("Select the game folder or game ISO.")
+    game_path = Path(text).expanduser()
     try:
-        if not folder.is_dir():
-            raise BuildError(f"Game folder was not found: {folder}.")
-        xex = folder / "default.xex"
-        if not xex.is_file():
-            raise BuildError(f"default.xex was not found in {folder}.")
+        if game_path.is_dir():
+            source_path = game_path.resolve()
+            xex = source_path / "default.xex"
+            if not xex.is_file():
+                raise BuildError(f"default.xex was not found in {game_path}.")
+            iso = None
+        elif game_path.is_file():
+            source_path = game_path.resolve()
+            iso = source_path
+            xex = None
+            if find_iso_entry(iso, "default.xex") is None:
+                raise BuildError(f"{game_path} is not a supported Xbox 360 game ISO.")
+        else:
+            raise BuildError(f"Game folder or ISO was not found: {game_path}.")
+        patch_text = clean_path_text(xexp_path)
+        xexp = None
+        package = None
+        if patch_text:
+            patch_path = Path(patch_text).expanduser()
+            if not patch_path.is_file():
+                raise BuildError(f"Title update file was not found: {patch_path}.")
+            patch = patch_path.resolve()
+            with patch.open("rb") as handle:
+                header = handle.read(4)
+            if header in STFS_MAGIC:
+                package = patch
+            elif header == b"XEX2" or patch.suffix.lower() == ".xexp":
+                xexp = patch
+            else:
+                raise BuildError(
+                    "Title update must be a default.xexp file or an STFS package "
+                    "such as tu00000001_00000000."
+                )
+        elif xex is not None:
+            auto_xexp = xex.parent / "default.xexp"
+            xexp = auto_xexp.resolve() if auto_xexp.is_file() else None
     except OSError as error:
-        raise BuildError(f"Could not read the game folder: {error}") from error
-    patch_text = clean_path_text(xexp_path)
-    if patch_text:
-        xexp = Path(patch_text).expanduser()
-        try:
-            if not xexp.is_file():
-                raise BuildError(f"Title update patch was not found: {xexp}.")
-        except OSError as error:
-            raise BuildError(f"Could not read the title update patch: {error}") from error
-    else:
-        auto_xexp = folder / "default.xexp"
-        xexp = auto_xexp if auto_xexp.is_file() else None
-    try:
-        return xex.resolve(), (xexp.resolve() if xexp is not None else None)
-    except OSError as error:
-        raise BuildError(f"Could not resolve the game files: {error}") from error
+        raise BuildError(f"Could not read the game or title update files: {error}") from error
+    return GameSource(
+        path=source_path,
+        xex=xex,
+        iso=iso,
+        xexp=xexp,
+        xexp_package=package,
+    )
 
 
 def validate_work_dir(work_dir: str, game_dir: Path | None = None) -> Path:
@@ -317,8 +463,7 @@ def link_or_copy(source: Path, destination: Path, emit) -> None:
 
 def prepare_work_folder(
     work_dir: Path,
-    xex: Path,
-    xexp: Path | None,
+    source: GameSource,
     clean: bool,
     emit,
 ) -> None:
@@ -336,16 +481,29 @@ def prepare_work_folder(
         assets_dir.mkdir(exist_ok=True)
         xex_target = assets_dir / "default.xex"
         xexp_target = assets_dir / "default.xexp"
+        origins = [
+            path
+            for path in (source.xex, source.iso, source.xexp, source.xexp_package)
+            if path is not None
+        ]
         for target in (xex_target, xexp_target):
-            if xex.resolve() == target.resolve() or (
-                xexp and xexp.resolve() == target.resolve()
-            ):
+            if any(origin.resolve() == target.resolve() for origin in origins):
                 raise BuildError(
                     "The game files and the work folder must be different folders."
                 )
-        link_or_copy(xex, xex_target, emit)
-        if xexp is not None:
-            link_or_copy(xexp, xexp_target, emit)
+        if source.iso is not None:
+            extract_iso_file(source.iso, "default.xex", xex_target, emit)
+            with xex_target.open("rb") as handle:
+                if handle.read(4) != b"XEX2":
+                    raise BuildError(f"default.xex in {source.iso} is not an Xbox 360 executable.")
+        elif source.xex is not None:
+            link_or_copy(source.xex, xex_target, emit)
+        else:
+            raise BuildError("No game executable or ISO was selected.")
+        if source.xexp is not None:
+            link_or_copy(source.xexp, xexp_target, emit)
+        elif source.xexp_package is not None:
+            extract_stfs_file(source.xexp_package, "default.xexp", xexp_target, emit)
         else:
             if xexp_target.exists():
                 xexp_target.unlink()
@@ -476,13 +634,18 @@ def build_project(
         raise BuildError(missing_tools_error(missing))
     if config_name not in CONFIGS:
         raise BuildError(f"Unsupported configuration: {config_name}.")
-    xex, xexp = resolve_game_files(game_dir, xexp_path)
-    work = validate_work_dir(work_dir, xex.parent)
-    emit(f"Game executable: {xex}")
-    if xexp is not None:
-        emit(f"Title update patch: {xexp}")
+    source = resolve_game_files(game_dir, xexp_path)
+    work = validate_work_dir(work_dir, source.game_root)
+    if source.iso is not None:
+        emit(f"Game ISO: {source.iso}")
+    else:
+        emit(f"Game executable: {source.xex}")
+    if source.xexp is not None:
+        emit(f"Title update patch: {source.xexp}")
+    elif source.xexp_package is not None:
+        emit(f"Title update package: {source.xexp_package}")
     emit(f"Work folder: {work}")
-    prepare_work_folder(work, xex, xexp, clean, emit)
+    prepare_work_folder(work, source, clean, emit)
 
     env = make_tool_env()
     cmake = find_cmake()
@@ -568,15 +731,23 @@ class RecompGui:
             value="Select your game files, then click Test compilation."
         )
 
-        ttk.Label(frame, text="Game folder (contains default.xex):").grid(
+        ttk.Label(frame, text="Game folder or ISO:").grid(
             row=0, column=0, sticky="w", pady=(0, 4)
         )
         self.game_entry = ttk.Entry(frame, textvariable=self.game_var)
         self.game_entry.grid(row=0, column=1, sticky="ew", padx=6, pady=(0, 4))
-        self.game_button = ttk.Button(frame, text="Browse...", command=self.browse_game)
-        self.game_button.grid(row=0, column=2, pady=(0, 4))
+        game_buttons = ttk.Frame(frame)
+        game_buttons.grid(row=0, column=2, pady=(0, 4))
+        self.game_button = ttk.Button(
+            game_buttons, text="Folder...", width=9, command=self.browse_game
+        )
+        self.game_button.pack(side="left")
+        self.game_iso_button = ttk.Button(
+            game_buttons, text="ISO...", width=7, command=self.browse_game_iso
+        )
+        self.game_iso_button.pack(side="left", padx=(4, 0))
 
-        ttk.Label(frame, text="Title update patch (.xexp, optional):").grid(
+        ttk.Label(frame, text="Title update (optional):").grid(
             row=1, column=0, sticky="w", pady=4
         )
         self.xexp_entry = ttk.Entry(frame, textvariable=self.xexp_var)
@@ -585,9 +756,11 @@ class RecompGui:
         self.xexp_button.grid(row=1, column=2, pady=4)
         ttk.Label(
             frame,
-            text="Leave empty to use default.xexp from the game folder.",
+            text="Use default.xexp or tu00000001_00000000. Leave empty to use default.xexp from a game folder.",
             foreground="#555555",
-        ).grid(row=2, column=1, sticky="w", padx=6, pady=(0, 6))
+            wraplength=560,
+            justify="left",
+        ).grid(row=2, column=1, columnspan=2, sticky="w", padx=6, pady=(0, 6))
 
         ttk.Label(frame, text="Work folder:").grid(row=3, column=0, sticky="w", pady=4)
         self.work_entry = ttk.Entry(frame, textvariable=self.work_var)
@@ -615,6 +788,7 @@ class RecompGui:
         self.input_widgets = [
             self.game_entry,
             self.game_button,
+            self.game_iso_button,
             self.xexp_entry,
             self.xexp_button,
             self.work_entry,
@@ -649,18 +823,31 @@ class RecompGui:
     def browse_game(self) -> None:
         folder = filedialog.askdirectory(
             parent=self.root,
-            title="Select the folder that contains default.xex",
+            title="Select the extracted game folder that contains default.xex",
             initialdir=dialog_initial_dir(self.game_var.get()),
         )
         if folder:
             self.game_var.set(folder)
 
+    def browse_game_iso(self) -> None:
+        path = filedialog.askopenfilename(
+            parent=self.root,
+            title="Select the game ISO",
+            initialdir=dialog_initial_dir(self.game_var.get(), use_parent=True),
+            filetypes=[("Xbox 360 ISO", "*.iso"), ("All files", "*.*")],
+        )
+        if path:
+            self.game_var.set(path)
+
     def browse_xexp(self) -> None:
         path = filedialog.askopenfilename(
             parent=self.root,
-            title="Select the title update default.xexp (optional)",
-            initialdir=dialog_initial_dir(self.game_var.get()),
-            filetypes=[("XEX patch", "*.xexp"), ("All files", "*.*")],
+            title="Select the title update file (optional)",
+            initialdir=dialog_initial_dir(self.game_var.get(), use_parent=True),
+            filetypes=[
+                ("Title update", "*.xexp tu*"),
+                ("All files", "*.*"),
+            ],
         )
         if path:
             self.xexp_var.set(path)
@@ -689,8 +876,8 @@ class RecompGui:
         config_name = self.config_var.get()
         clean = bool(self.clean_var.get())
         try:
-            xex, _ = resolve_game_files(game_dir, xexp_path)
-            validate_work_dir(work_dir, xex.parent)
+            source = resolve_game_files(game_dir, xexp_path)
+            validate_work_dir(work_dir, source.game_root)
             if config_name not in CONFIGS:
                 raise BuildError("Select a supported configuration.")
             missing = find_missing_tools()
@@ -841,7 +1028,7 @@ def run_cli(args) -> int:
             emit(text)
             return 0 if ok else 2
         if not args.game_dir or not args.work_dir:
-            emit("--cli needs --game-dir and --work-dir.")
+            emit("--cli needs --game-dir (folder or ISO) and --work-dir.")
             return 2
         try:
             executable = build_project(

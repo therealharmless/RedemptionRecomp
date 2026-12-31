@@ -82,9 +82,11 @@ How to use
 ----------
 1. Extract this ZIP to a writable folder.
 2. Run RedemptionRecomp-GUI.exe.
-3. Select your extracted game folder that contains default.xex.
-4. For Title Update 9, select its default.xexp file. Leave the field empty to
-   use default.xexp from the game folder, or to compile without a title update.
+3. Select your extracted game folder that contains default.xex, or your game
+   .iso file.
+4. For Title Update 9, select its default.xexp file or the raw
+   tu00000001_00000000 package. Leave the field empty to use default.xexp from
+   the game folder, or to compile without a title update.
 5. Pick "Release" (default) or "RelWithDebInfo", then click "Test compilation".
    The window shows the full codegen and build log.
 

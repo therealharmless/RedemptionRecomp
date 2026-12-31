@@ -1,14 +1,30 @@
 # RedemptionRecomp
 
-Boot test for translating the Xbox 360 release of Red Dead Redemption with ReXGlue 0.16.1. The goal is to check that the game executable translates to C++, builds, and starts on a PC. This is a boot test, not a playable port.
+Recompilation project for the Xbox 360 release of Red Dead Redemption with ReXGlue 0.16.1. It translates the game executable to C++, builds a Windows executable, and runs the game on a PC. The current TU9 build reaches the title screen, main menu, intro, and Armadillo Station town at 60 FPS with keyboard and mouse input. It is an early build, not a complete port.
 
-The TU9 test reaches the main menu, plays the intro, runs in town, and uses the game's 60 FPS mode. See `boot-test/RESULTS.md` for the full results, `RELEASE_NOTES.md` for the v1.0.1 stable release, and `boot-test/INPUTS.md` for input records. The project is under the BSD 3-Clause License; see `LICENSE` and `PROVENANCE.md` for scope and clean-room notes.
+See `boot-test/RESULTS.md` for the full results, `RELEASE_NOTES.md` for the v1.0.1 stable release notes, and `boot-test/INPUTS.md` for input records. The project is under the BSD 3-Clause License; see `LICENSE` and `PROVENANCE.md` for scope and clean-room notes.
+
+## Use a release package (no Visual Studio needed)
+
+Download `RedemptionRecomp-GUI-win-amd64.zip` from the [Releases page](https://github.com/therealharmless/RedemptionRecomp/releases).
+
+1. Extract the ZIP to a writable folder.
+2. Run `RedemptionRecomp-GUI.exe`.
+3. Select your game source: an extracted game folder that contains `default.xex`, or your Xbox 360 game `.iso` file. The GUI reads `default.xex` from the ISO.
+4. For Title Update 9, select a `default.xexp` file or the raw `tu00000001_00000000` title update package. The GUI reads `default.xexp` from the package. Leave this field empty to use `default.xexp` from a game folder or to compile without a title update.
+5. Pick **Release** (default) or **RelWithDebInfo**, then click **Test compilation**. The window shows the full codegen and build log.
+
+The package includes CMake, Clang, Ninja, the ReXGlue SDK, the needed C++ and Windows SDK headers and libraries, and runtime DLLs. It does not include game files. The build goes into the `work` folder beside the executable, and the GUI copies the needed Microsoft runtime DLLs beside the compiled executable. The first build can take a few minutes.
+
+If you prefer to build from source, see [Build from source](#build-from-source) below.
 
 ## Game files are not included
 
 This repository contains source code, project files, and documentation only. It does not include the disc dump, extracted game files, title updates, generated C++, build output, or logs. You must supply your own legally obtained Xbox 360 disc (PAL/World region) and title update (TU9 version 2AAB34E2).
 
-Prepare these files before building:
+The release GUI and the repository GUI accept an Xbox 360 game `.iso` directly, or an extracted game folder that contains `default.xex`. For Title Update 9, they accept an extracted `default.xexp` file or the raw `tu00000001_00000000` package and read `default.xexp` from it. The GUI extracts only the files it needs into its work folder and does not change the selected source files.
+
+For a manual command-line build, prepare these files:
 
 - Put the extracted base game files in `boot-test/assets/`, with `default.xex` at its root.
 - For TU9 (Title ID `5454082B`, Media ID `2AAB34E2`), copy `default.xexp` from `tu00000001_00000000` to `boot-test/assets/default.xexp`.
@@ -19,13 +35,13 @@ Prepare these files before building:
 
 The `patch0_xenon.rpf` in the published `2AAB34E2` package is defective. See `boot-test/RESULTS.md` and `boot-test/INPUTS.md` for details. If you do not use TU9, omit `assets/default.xexp` and the `--title.update_root` option; ReXGlue also requires generated code from that unpatched executable. `tools/build_base_test.ps1` builds a separate base-test executable under the ignored `boot-test/logs/base-project` folder so the main TU9 build stays intact.
 
-## Requirements
+## Requirements for source builds
 
 - Windows x64 PC with a Direct3D 12 GPU.
 - Visual Studio 2026 C++ build tools with the Windows SDK for source builds. The packaged GUI release ZIP bundles the needed C++ headers, Windows SDK headers and libraries, and runtime DLLs, so users of that ZIP do not need Visual Studio installed.
 - CMake 3.25 or newer, Ninja Multi-Config, Clang 22 or newer (tested with Clang 23.1.7), and Git.
 - ReXGlue SDK 0.16.1.
-- Python 3.10 or newer for the optional `tools/prepare_tu9.py` and `tools/make_report.py` helpers.
+- Python 3.10 or newer for the optional `tools/recomp_gui.py`, `tools/prepare_tu9.py`, and `tools/make_report.py` helpers.
 
 `tools/README.md` records the tested portable tool layout. The large tool downloads are not in the repository. The helper scripts in `tools/` expect Clang in `tools/llvm`, Ninja in `tools/ninja`, and the SDK in `tools/rexglue-sdk/win-amd64`. To download and verify the pinned tools on a clean machine:
 
@@ -43,11 +59,27 @@ After putting the two TU9 packages in `boot-test/title-update/tu00000001_0000000
 python tools/prepare_tu9.py
 ```
 
-The helper verifies both package hashes, checks the 365-block match between the defective main `patch0_xenon.rpf` tail and the sister package, writes `boot-test/title-update/tu9` and `boot-test/title-update/tu9-altpatch`, and copies `default.xexp` into `boot-test/assets/`. Add `--check-only` to verify without writing files. The manual steps above remain valid.
+The helper verifies both package hashes, checks the 365-block match between the defective main `patch0_xenon.rpf` tail and the sister package, writes `boot-test/title-update/tu9` and `boot-test/title-update/tu9-altpatch`, and copies `default.xexp` into `boot-test/assets/`. Add `--check-only` to verify without writing files. The manual steps above remain valid. The release GUI and repository GUI can read `default.xexp` directly from the raw `tu00000001_00000000` package; this helper is for the manual command-line setup and for the repaired `title-update/tu9-altpatch` folder used to run the game with TU9.
 
-## Build
+## Build from source
 
-From the repository root, load the tool path, translate the executable, configure, and build:
+You can build from source with the GUI or from the command line.
+
+### Build from source with the GUI
+
+Run the GUI after the tool setup:
+
+```powershell
+python tools\recomp_gui.py
+```
+
+Select your extracted game folder (with `default.xex`) or your Xbox 360 game ISO. For Title Update 9, select a `default.xexp` file or the raw `tu00000001_00000000` package. Leave the title update field empty to use `default.xexp` from a game folder or to compile without a title update. Then click **Test compilation**.
+
+The GUI reads `default.xex` from the ISO and `default.xexp` from the raw package. It runs codegen and the CMake build in a separate work folder (`boot-test\logs\gui-build` by default), shows the log, and reports the result. It does not change `boot-test\assets` or the selected game and update files.
+
+### Build from source from the command line
+
+The command-line build expects the extracted game files in `boot-test/assets/` (see [Game files are not included](#game-files-are-not-included)). From the repository root, load the tool path, translate the executable, configure, and build:
 
 ```bash
 source tools/env.sh
@@ -61,9 +93,9 @@ For the Release build, use `cmake --build --preset win-amd64-release -j 6` after
 
 On PowerShell, use `. .\tools\env.ps1` instead of `source tools/env.sh`. On Command Prompt, use `call tools\env.cmd`.
 
-To test the compilation from a window instead of the command line, run `python tools\recomp_gui.py`. Select your extracted game folder (with `default.xex`) and an optional title update `default.xexp`, then click **Test compilation**. The GUI runs codegen and the CMake build in a separate work folder (`boot-test\logs\gui-build` by default), shows the log, and reports the result. It needs the tools from `tools\setup_tools.ps1` and does not change `boot-test\assets`.
+## Build the release ZIP
 
-To make a user-facing release package, run `python tools\build_gui_release.py`. It builds `dist/RedemptionRecomp-GUI-win-amd64.zip` with the frozen `RedemptionRecomp-GUI.exe`, the minimal Clang, Ninja, CMake, and ReXGlue SDK files, the project template, and a short usage README. It also bundles a small subset of the Microsoft C++ headers, Windows SDK headers and libraries, and redistributable runtime DLLs from the build machine, so the EXE can compile without Visual Studio installed. Users extract the ZIP, run the EXE, select their game folder and optional `default.xexp`, choose Release or RelWithDebInfo, and click **Test compilation**; the build goes into a `work` folder beside the EXE, and the runtime DLLs are copied beside the compiled executable. The build script needs Visual Studio Build Tools and the Windows SDK on the packaging machine to collect those files. Debug builds still need the developer Visual Studio setup. The ZIP is not tracked by Git.
+To build the release package yourself, run `python tools\build_gui_release.py`. It builds `dist/RedemptionRecomp-GUI-win-amd64.zip` with the frozen `RedemptionRecomp-GUI.exe`, the minimal Clang, Ninja, CMake, and ReXGlue SDK files, the project template, and a short usage README. It also bundles a small subset of the Microsoft C++ headers, Windows SDK headers and libraries, and redistributable runtime DLLs from the build machine, so the EXE can compile without Visual Studio installed. Users extract the ZIP, run the EXE, select their game folder or game ISO and optional `default.xexp` or raw `tu00000001_00000000` package, choose Release or RelWithDebInfo, and click **Test compilation**; the build goes into a `work` folder beside the EXE, and the runtime DLLs are copied beside the compiled executable. The build script needs Visual Studio Build Tools and the Windows SDK on the packaging machine to collect those files. Debug builds still need the developer Visual Studio setup. The ZIP is not tracked by Git.
 
 ## Xenos performance patch (optional)
 
