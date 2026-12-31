@@ -61,6 +61,8 @@ For the Release build, use `cmake --build --preset win-amd64-release -j 6` after
 
 On PowerShell, use `. .\tools\env.ps1` instead of `source tools/env.sh`. On Command Prompt, use `call tools\env.cmd`.
 
+To test the compilation from a window instead of the command line, run `python tools\recomp_gui.py`. Select your extracted game folder (with `default.xex`) and an optional title update `default.xexp`, then click **Test compilation**. The GUI runs codegen and the CMake build in a separate work folder (`boot-test\logs\gui-build` by default), shows the log, and reports the result. It needs the tools from `tools\setup_tools.ps1` and does not change `boot-test\assets`.
+
 ## Xenos performance patch (optional)
 
 `patches/rexglue-sdk-0.16.1-rdr1-xenos-opt.patch` changes 26 files under ReXGlue 0.16.1 `src/gpu/xenos` (1,017 insertions, 68 deletions), including 5 new host-shader wrappers for direct full resolve. It adds render-target update, pipeline state and shader constant fast paths, state-register change tracking, vertex fetch and texture cache work reduction, shared memory upload improvements, and direct host full resolve for converting render-target resolves. It keeps CPU-written shared memory pages valid across frames (`gpu.xenos.clear_memory_page_state=false`, as in Xenia) and invalidates only the pages a CPU write touches (`gpu.xenos.exact_write_invalidation=true`). The stock ReXGlue 0.16.1 runtime DLLs still work; only `rexgpu-xenos-d3d12.dll` (or `rexgpu-xenos-d3d12rd.dll` for RelWithDebInfo) needs replacement.

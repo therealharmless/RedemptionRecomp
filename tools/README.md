@@ -79,6 +79,7 @@ Each helper adds `tools/llvm/bin`, `tools/ninja`, and `tools/rexglue-sdk/win-amd
 | `run_town_test.ps1` | Repeatable 300 s town performance test for TU9. Reaches Armadillo Station with held mouse inputs, always sends A (RMB) taps for `IntroSkipSeconds` (default 16 s) after accepting the saved game, waits `TownWaitSeconds` (default 175 s) in town, takes two CPU/thread samples 20 s apart, saves the perf counter CSV, thread lists, and screenshots, and writes a JSON/Markdown summary under `boot-test/logs/town-perf/`. The default target is the RelWithDebInfo build; use `-Exe` and `-RunDir` to test another Debug or RelWithDebInfo build folder (Release builds omit ReXGlue performance counters, so the CSV and exit limit do not work there). The summary fails if the last 600 frames do not match the town workload. Use `-RunSeconds`, `-IntroSkipSeconds`, `-TownWaitSeconds`, `-CpuSampleSeconds`, or `-ExtraArgs` to change the schedule or options. `-DryRun` validates files without starting the game. |
 | `build_xenos_patch.ps1` | Apply `patches/rexglue-sdk-0.16.1-rdr1-xenos-opt.patch` to a full ReXGlue v0.16.1 source checkout and build the patched `rexgpu-xenos-d3d12` DLL. Configures the SDK `win-amd64` preset, builds the Release or RelWithDebInfo target, and copies the DLL into the RedemptionRecomp build folder. Requires all SDK Git submodules; use `-CheckOnly` to verify the checkout, patch, and tools without building. Finds `fxc.exe` in the installed Windows SDK when it is not on PATH. Tested end to end on December 30, 2026 against a full ReXGlue v0.16.1 checkout with all submodules: Release and RelWithDebInfo builds and DLL copies passed. The helper-built RelWithDebInfo DLL was used for the 300 s town test (RESULTS 6.14). |
 | `make_report.py` | Build a privacy-safe Markdown or JSON diagnostic report from a ReXGlue runtime log and optional smoke summary. Removes host paths, user IDs, adapter names, emails, and IP addresses. Tested against a debug log. |
+| `recomp_gui.py` | Tkinter GUI to select a game folder with `default.xex` and an optional title update `default.xexp`, then run codegen, CMake configure, and the Debug or Release build in a separate work folder (default `boot-test/logs/gui-build`). Shows the full log and the result. Needs the portable tools in `tools/`. Run with `python tools/recomp_gui.py`. |
 
 Examples:
 
@@ -94,6 +95,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\run_town_test.ps1
 ```bash
 python tools/prepare_tu9.py --check-only
 python tools/make_report.py --out report.md
+python tools/recomp_gui.py
 ```
 
 `make_report.py` uses the newest `boot-test/out/build/win-amd64/Debug/logs/RedemptionRecomp_*.log` by default. Pass `--log` for another log and `--smoke` for a smoke-test JSON summary.
