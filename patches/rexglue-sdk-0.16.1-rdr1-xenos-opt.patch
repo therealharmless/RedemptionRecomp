@@ -1,6 +1,24 @@
+diff --git a/src/gpu/xenos/CMakeLists.txt b/src/gpu/xenos/CMakeLists.txt
+index b888b85..7136d7f 100644
+--- a/src/gpu/xenos/CMakeLists.txt
++++ b/src/gpu/xenos/CMakeLists.txt
+@@ -191,6 +191,11 @@ set(REXGPU_XENOS_SHADERS
+     shaders/texture_load_packed_scaled.cs=kTextureLoadPackedScaledCS
+ )
+ set(REXGPU_XENOS_D3D12_SHADERS
++    shaders/resolve_host_full_8bpp_1x.cs=kResolveHostFull8BPP1xCS
++    shaders/resolve_host_full_8bpp_4x.cs=kResolveHostFull8BPP4xCS
++    shaders/resolve_host_full_16bpp_4x.cs=kResolveHostFull16BPP4xCS
++    shaders/resolve_host_full_32bpp_2x.cs=kResolveHostFull32BPP2xCS
++    shaders/resolve_host_full_32bpp_4x.cs=kResolveHostFull32BPP4xCS
+     shaders/adaptive_line.hs=kAdaptiveLineHS
+     shaders/adaptive_quad.hs=kAdaptiveQuadHS
+     shaders/adaptive_triangle.hs=kAdaptiveTriangleHS
+diff --git a/src/gpu/xenos/d3d12/command_processor.cpp b/src/gpu/xenos/d3d12/command_processor.cpp
+index bbc7f56..2c1ba47 100644
 --- a/src/gpu/xenos/d3d12/command_processor.cpp
 +++ b/src/gpu/xenos/d3d12/command_processor.cpp
-@@ -1659,7 +1659,12 @@
+@@ -1659,7 +1659,12 @@ void D3D12CommandProcessor::ShutdownContext() {
  }
  
  void D3D12CommandProcessor::WriteRegister(u32 index, u32 value) {
@@ -13,7 +31,7 @@
  
    if (index >= std::to_underlying(xenos::Register::SHADER_CONSTANT_000_X) &&
        index <= std::to_underlying(xenos::Register::SHADER_CONSTANT_511_W)) {
-@@ -1733,8 +1738,15 @@
+@@ -1733,8 +1738,15 @@ void D3D12CommandProcessor::WriteRegistersFromMem(u32 start_index, u32* base, u3
  
    if (start_index >= std::to_underlying(xenos::Register::SHADER_CONSTANT_000_X) &&
        end_index <= std::to_underlying(xenos::Register::SHADER_CONSTANT_511_W)) {
@@ -30,7 +48,7 @@
        u32 first_float_constant =
            (start_index - std::to_underlying(xenos::Register::SHADER_CONSTANT_000_X)) >> 2;
        u32 last_float_constant =
-@@ -1771,16 +1783,26 @@
+@@ -1771,16 +1783,26 @@ void D3D12CommandProcessor::WriteRegistersFromMem(u32 start_index, u32* base, u3
  
    if (start_index >= std::to_underlying(xenos::Register::SHADER_CONSTANT_FETCH_00_0) &&
        end_index <= std::to_underlying(xenos::Register::SHADER_CONSTANT_FETCH_31_5)) {
@@ -65,7 +83,7 @@
      return;
    }
  
-@@ -4093,19 +4115,38 @@
+@@ -4093,19 +4115,38 @@ bool D3D12CommandProcessor::UpdateBindings(const D3D12Shader* vertex_shader,
  
    REX_ASSERT(sampler_count_vertex + sampler_count_pixel <= kSamplerHeapSize);
  
@@ -112,7 +130,7 @@
        cbuffer_binding_descriptor_indices_pixel_.up_to_date = false;
      }
  
-@@ -4145,6 +4186,8 @@
+@@ -4145,6 +4186,8 @@ bool D3D12CommandProcessor::UpdateBindings(const D3D12Shader* vertex_shader,
            sampler_bindless_heap_allocated_ = 0;
            // The heap only holds texture cache samplers, so invalidate all of them.
            texture_cache_bindless_sampler_map_.clear();
@@ -121,7 +139,7 @@
            deferred_command_list_.SetDescriptorHeaps(view_bindless_heap_,
                                                      sampler_bindless_heap_current_);
            current_graphics_root_up_to_date_ &= ~(1u << kRootParameterBindlessSamplerHeap);
-@@ -4153,8 +4196,14 @@
+@@ -4153,8 +4196,14 @@ bool D3D12CommandProcessor::UpdateBindings(const D3D12Shader* vertex_shader,
          if (sampler_count_vertex && !cbuffer_binding_descriptor_indices_vertex_.up_to_date) {
            current_sampler_bindless_indices_vertex_.resize(
                std::max(current_sampler_bindless_indices_vertex_.size(), sampler_count_vertex));
@@ -136,7 +154,7 @@
              u32 sampler_index;
              auto it = texture_cache_bindless_sampler_map_.find(sampler_parameters.value);
              if (it != texture_cache_bindless_sampler_map_.end()) {
-@@ -4171,6 +4220,7 @@
+@@ -4171,6 +4220,7 @@ bool D3D12CommandProcessor::UpdateBindings(const D3D12Shader* vertex_shader,
                texture_cache_bindless_sampler_map_.emplace(sampler_parameters.value, sampler_index);
              }
              current_sampler_bindless_indices_vertex_[j] = sampler_index;
@@ -144,7 +162,7 @@
            }
          }
          if (samplers_overflowed) {
-@@ -4179,8 +4229,14 @@
+@@ -4179,8 +4229,14 @@ bool D3D12CommandProcessor::UpdateBindings(const D3D12Shader* vertex_shader,
          if (sampler_count_pixel && !cbuffer_binding_descriptor_indices_pixel_.up_to_date) {
            current_sampler_bindless_indices_pixel_.resize(
                std::max(current_sampler_bindless_indices_pixel_.size(), sampler_count_pixel));
@@ -159,7 +177,7 @@
              u32 sampler_index;
              auto it = texture_cache_bindless_sampler_map_.find(sampler_parameters.value);
              if (it != texture_cache_bindless_sampler_map_.end()) {
-@@ -4197,6 +4253,7 @@
+@@ -4197,6 +4253,7 @@ bool D3D12CommandProcessor::UpdateBindings(const D3D12Shader* vertex_shader,
                texture_cache_bindless_sampler_map_.emplace(sampler_parameters.value, sampler_index);
              }
              current_sampler_bindless_indices_pixel_[j] = sampler_index;
@@ -167,7 +185,7 @@
            }
          }
          if (!samplers_overflowed) {
-@@ -4227,6 +4284,7 @@
+@@ -4227,6 +4284,7 @@ bool D3D12CommandProcessor::UpdateBindings(const D3D12Shader* vertex_shader,
              std::max(current_texture_srv_keys_vertex_.size(), texture_count_vertex));
          texture_cache_->WriteActiveTextureSRVKeys(current_texture_srv_keys_vertex_.data(),
                                                    textures_vertex.data(), texture_count_vertex);
@@ -175,7 +193,7 @@
        }
        for (size_t i = 0; i < sampler_count_vertex; ++i) {
          descriptor_indices[samplers_vertex[i].bindless_descriptor_index] =
-@@ -4257,6 +4315,7 @@
+@@ -4257,6 +4315,7 @@ bool D3D12CommandProcessor::UpdateBindings(const D3D12Shader* vertex_shader,
              std::max(current_texture_srv_keys_pixel_.size(), texture_count_pixel));
          texture_cache_->WriteActiveTextureSRVKeys(current_texture_srv_keys_pixel_.data(),
                                                    textures_pixel->data(), texture_count_pixel);
@@ -183,7 +201,7 @@
        }
        for (size_t i = 0; i < sampler_count_pixel; ++i) {
          descriptor_indices[(*samplers_pixel)[i].bindless_descriptor_index] =
-@@ -4378,6 +4437,7 @@
+@@ -4378,6 +4437,7 @@ bool D3D12CommandProcessor::UpdateBindings(const D3D12Shader* vertex_shader,
            std::max(current_texture_srv_keys_vertex_.size(), texture_count_vertex));
        texture_cache_->WriteActiveTextureSRVKeys(current_texture_srv_keys_vertex_.data(),
                                                  textures_vertex.data(), texture_count_vertex);
@@ -191,7 +209,7 @@
        bindful_textures_written_vertex_ = true;
        current_graphics_root_up_to_date_ &=
            ~(1u << current_graphics_root_bindful_extras_.textures_vertex);
-@@ -4396,6 +4456,7 @@
+@@ -4396,6 +4456,7 @@ bool D3D12CommandProcessor::UpdateBindings(const D3D12Shader* vertex_shader,
            std::max(current_texture_srv_keys_pixel_.size(), texture_count_pixel));
        texture_cache_->WriteActiveTextureSRVKeys(current_texture_srv_keys_pixel_.data(),
                                                  textures_pixel->data(), texture_count_pixel);
@@ -199,9 +217,11 @@
        bindful_textures_written_pixel_ = true;
        current_graphics_root_up_to_date_ &=
            ~(1u << current_graphics_root_bindful_extras_.textures_pixel);
+diff --git a/src/gpu/xenos/d3d12/command_processor.h b/src/gpu/xenos/d3d12/command_processor.h
+index 621e772..714168f 100644
 --- a/src/gpu/xenos/d3d12/command_processor.h
 +++ b/src/gpu/xenos/d3d12/command_processor.h
-@@ -727,10 +727,15 @@
+@@ -727,10 +727,15 @@ class D3D12CommandProcessor : public CommandProcessor {
     */
    std::vector<D3D12TextureCache::TextureSRVKey> current_texture_srv_keys_vertex_;
    std::vector<D3D12TextureCache::TextureSRVKey> current_texture_srv_keys_pixel_;
@@ -217,9 +237,69 @@
  
    D3D12_GPU_DESCRIPTOR_HANDLE gpu_handle_shared_memory_srv_and_edram_;
    D3D12_GPU_DESCRIPTOR_HANDLE gpu_handle_shared_memory_uav_and_edram_;
+diff --git a/src/gpu/xenos/d3d12/render_target_cache.cpp b/src/gpu/xenos/d3d12/render_target_cache.cpp
+index 7cd1aaa..feabb41 100644
 --- a/src/gpu/xenos/d3d12/render_target_cache.cpp
 +++ b/src/gpu/xenos/d3d12/render_target_cache.cpp
-@@ -980,6 +980,7 @@
+@@ -70,8 +70,44 @@ namespace shaders {
+ #include "gpu/xenos/shaders/bytecode/d3d12_5_1/resolve_full_64bpp_scaled_cs.h"
+ #include "gpu/xenos/shaders/bytecode/d3d12_5_1/resolve_full_8bpp_cs.h"
+ #include "gpu/xenos/shaders/bytecode/d3d12_5_1/resolve_full_8bpp_scaled_cs.h"
++#include "gpu/xenos/shaders/bytecode/d3d12_5_1/resolve_host_full_8bpp_1x_cs.h"
++#include "gpu/xenos/shaders/bytecode/d3d12_5_1/resolve_host_full_8bpp_4x_cs.h"
++#include "gpu/xenos/shaders/bytecode/d3d12_5_1/resolve_host_full_16bpp_4x_cs.h"
++#include "gpu/xenos/shaders/bytecode/d3d12_5_1/resolve_host_full_32bpp_2x_cs.h"
++#include "gpu/xenos/shaders/bytecode/d3d12_5_1/resolve_host_full_32bpp_4x_cs.h"
+ }  // namespace shaders
+ 
++namespace {
++
++struct DirectHostFullResolveShader {
++  draw_state::ResolveCopyShaderIndex copy_shader;
++  xenos::MSAASamples msaa_samples;
++  const void* shader_code;
++  size_t shader_size;
++};
++
++// Direct host resolve combinations used by the game.
++const DirectHostFullResolveShader kDirectHostFullResolveShaders[] = {
++    {draw_state::ResolveCopyShaderIndex::kFull8bpp, xenos::MSAASamples::k1X,
++     shaders::kResolveHostFull8BPP1xCS, sizeof(shaders::kResolveHostFull8BPP1xCS)},
++    {draw_state::ResolveCopyShaderIndex::kFull8bpp, xenos::MSAASamples::k4X,
++     shaders::kResolveHostFull8BPP4xCS, sizeof(shaders::kResolveHostFull8BPP4xCS)},
++    {draw_state::ResolveCopyShaderIndex::kFull16bpp, xenos::MSAASamples::k4X,
++     shaders::kResolveHostFull16BPP4xCS, sizeof(shaders::kResolveHostFull16BPP4xCS)},
++    {draw_state::ResolveCopyShaderIndex::kFull32bpp, xenos::MSAASamples::k2X,
++     shaders::kResolveHostFull32BPP2xCS, sizeof(shaders::kResolveHostFull32BPP2xCS)},
++    {draw_state::ResolveCopyShaderIndex::kFull32bpp, xenos::MSAASamples::k4X,
++     shaders::kResolveHostFull32BPP4xCS, sizeof(shaders::kResolveHostFull32BPP4xCS)},
++};
++
++bool IsDirectHostFullResolveCopyShader(draw_state::ResolveCopyShaderIndex copy_shader) {
++  return copy_shader == draw_state::ResolveCopyShaderIndex::kFull8bpp ||
++         copy_shader == draw_state::ResolveCopyShaderIndex::kFull16bpp ||
++         copy_shader == draw_state::ResolveCopyShaderIndex::kFull32bpp;
++}
++
++}  // namespace
++
+ const D3D12RenderTargetCache::ResolveCopyShaderCode
+     D3D12RenderTargetCache::kResolveCopyShaders[static_cast<size_t>(
+         draw_state::ResolveCopyShaderIndex::kCount)] = {
+@@ -923,6 +959,12 @@ void D3D12RenderTargetCache::Shutdown(bool from_destructor) {
+     }
+   }
+   dump_pipelines_.clear();
++  for (const auto& direct_host_pipeline_pair : direct_host_resolve_pipelines_) {
++    if (direct_host_pipeline_pair.second) {
++      direct_host_pipeline_pair.second->Release();
++    }
++  }
++  direct_host_resolve_pipelines_.clear();
+   gpu::d3d12::objects::ReleaseAndNull(direct_resolve_root_signature_depth_);
+   gpu::d3d12::objects::ReleaseAndNull(direct_resolve_root_signature_color_);
+   gpu::d3d12::objects::ReleaseAndNull(dump_root_signature_depth_);
+@@ -980,6 +1022,7 @@ void D3D12RenderTargetCache::CompletedSubmissionUpdated() {
  
  void D3D12RenderTargetCache::BeginSubmission() {
    InvalidateCommandListRenderTargets();
@@ -227,7 +307,7 @@
    // ExecuteCommandLists is a full UAV barrier.
    if (edram_buffer_modification_status_ != EDRAMBufferModificationStatus::kUnmodified) {
      REX_ASSERT(edram_buffer_state_ == D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
-@@ -998,6 +999,10 @@
+@@ -998,6 +1041,10 @@ bool D3D12RenderTargetCache::Update(bool is_rasterization_done,
    }
    switch (GetPath()) {
      case Path::kHostRenderTargets: {
@@ -238,7 +318,7 @@
        RenderTarget* const* depth_and_color_render_targets = GetLastUpdateAccumulatedRenderTargets();
        PerformStencilRestores();
        PerformTransfersAndResolveClears(1 + xenos::kMaxColorRenderTargets,
-@@ -1097,6 +1102,7 @@
+@@ -1097,6 +1144,7 @@ void D3D12RenderTargetCache::WriteEDRAMUintPow2UAVDescriptor(D3D12_CPU_DESCRIPTO
  bool D3D12RenderTargetCache::Resolve(IPhysicalMemory& memory, D3D12SharedMemory& shared_memory,
                                       D3D12TextureCache& texture_cache, u32& written_address_out,
                                       u32& written_length_out) {
@@ -246,9 +326,215 @@
    written_address_out = 0;
    written_length_out = 0;
  
+@@ -1140,8 +1188,15 @@ bool D3D12RenderTargetCache::Resolve(IPhysicalMemory& memory, D3D12SharedMemory&
+         // Read the render targets straight into shared memory where the copy would not convert
+         // anything, otherwise dump the ones owning the source to edram_buffer_ for the copy.
+         if (command_processor_.GetXenosSettings().direct_host_resolve.Get()) {
+-          if (GetDirectResolveEligibility(resolve_info, copy_shader, dump_rectangles_) ==
+-              DirectResolveEligibility::kEligible) {
++          DirectResolveEligibility eligibility =
++              GetDirectResolveEligibility(resolve_info, copy_shader, dump_rectangles_);
++          if (eligibility == DirectResolveEligibility::kConvertingCopyShader) {
++            direct_resolved = DirectHostFullResolve(
++                resolve_info, copy_shader_constants, copy_shader, dump_base,
++                dump_row_length_used, dump_rows, dump_pitch, copy_group_count_x, copy_group_count_y,
++                shared_memory);
++          }
++          if (eligibility == DirectResolveEligibility::kEligible) {
+             direct_resolved =
+                 DirectResolveRenderTargets(resolve_info, copy_shader_constants, dump_base,
+                                            dump_row_length_used, dump_pitch, shared_memory);
+@@ -4354,6 +4409,151 @@ ID3D12PipelineState* D3D12RenderTargetCache::GetOrCreateDumpPipeline(EDRAMDumpSh
+   return pipeline;
+ }
+ 
++ID3D12PipelineState* D3D12RenderTargetCache::GetOrCreateDirectHostResolvePipeline(
++    draw_state::ResolveCopyShaderIndex copy_shader, xenos::MSAASamples msaa_samples) {
++  if (!direct_resolve_root_signature_color_) {
++    return nullptr;
++  }
++  u32 shader_index = 0;
++  while (shader_index < std::size(kDirectHostFullResolveShaders)) {
++    const DirectHostFullResolveShader& shader = kDirectHostFullResolveShaders[shader_index];
++    if (shader.copy_shader == copy_shader && shader.msaa_samples == msaa_samples) {
++      break;
++    }
++    ++shader_index;
++  }
++  if (shader_index == std::size(kDirectHostFullResolveShaders)) {
++    return nullptr;
++  }
++  auto pipeline_it = direct_host_resolve_pipelines_.find(shader_index);
++  if (pipeline_it != direct_host_resolve_pipelines_.end()) {
++    return pipeline_it->second;
++  }
++  const DirectHostFullResolveShader& shader = kDirectHostFullResolveShaders[shader_index];
++  ID3D12PipelineState* pipeline = gpu::d3d12::objects::CreateComputePipeline(
++      command_processor_.GetD3D12Provider().GetDevice(), shader.shader_code, shader.shader_size,
++      direct_resolve_root_signature_color_);
++  if (!pipeline) {
++    REXGPU_ERROR("D3D12RenderTargetCache: Failed to create a direct host full resolve pipeline");
++  }
++  direct_host_resolve_pipelines_.emplace(shader_index, pipeline);
++  return pipeline;
++}
++
++bool D3D12RenderTargetCache::DirectHostFullResolve(
++    const draw_state::ResolveRequest& resolve_info,
++    const draw_state::ResolveCopyShaderConstants& copy_shader_constants,
++    draw_state::ResolveCopyShaderIndex copy_shader, u32 dump_base, u32 dump_row_length_used,
++    u32 dump_rows, u32 dump_pitch, u32 group_count_x, u32 group_count_y,
++    D3D12SharedMemory& shared_memory) {
++  REX_ASSERT(GetPath() == Path::kHostRenderTargets);
++  if (!direct_resolve_root_signature_color_ || IsDrawResolutionScaled() ||
++      resolve_info.IsCopyingDepth() || !IsDirectHostFullResolveCopyShader(copy_shader) ||
++      resolve_info.color_edram_info.format !=
++          static_cast<u32>(xenos::ColorRenderTargetFormat::k_8_8_8_8)) {
++    return false;
++  }
++  GetResolveCopyRectanglesToDump(dump_base, dump_row_length_used, dump_rows, dump_pitch,
++                                 dump_rectangles_);
++  if (dump_rectangles_.size() != 1) {
++    return false;
++  }
++  const ResolveCopyDumpRectangle& rectangle = dump_rectangles_[0];
++  auto& d3d12_rt = *static_cast<D3D12RenderTarget*>(rectangle.render_target);
++  RenderTargetKey rt_key = d3d12_rt.GetKey();
++  if (rt_key.is_depth ||
++      rectangle.GetTileCount(dump_row_length_used) !=
++          static_cast<u64>(dump_row_length_used) * dump_rows ||
++      rt_key.msaa_samples != resolve_info.color_edram_info.msaa_samples ||
++      (rt_key.msaa_samples == xenos::MSAASamples::k2X && !msaa_2x_supported_)) {
++    return false;
++  }
++  bool is_gamma_host_target =
++      rt_key.resource_format ==
++          static_cast<u32>(xenos::ColorRenderTargetFormat::k_8_8_8_8_GAMMA) &&
++      gamma_render_target_as_unorm16_;
++  if (rt_key.resource_format !=
++          static_cast<u32>(xenos::ColorRenderTargetFormat::k_8_8_8_8) &&
++      !is_gamma_host_target) {
++    return false;
++  }
++  ID3D12PipelineState* pipeline =
++      GetOrCreateDirectHostResolvePipeline(copy_shader, rt_key.msaa_samples);
++  if (!pipeline) {
++    return false;
++  }
++
++  if (!shared_memory.RequestRange(resolve_info.copy_dest_extent_start,
++                                  resolve_info.copy_dest_extent_length)) {
++    REXGPU_ERROR(
++        "D3D12RenderTargetCache: Failed to obtain the direct resolve destination memory region");
++    return false;
++  }
++
++  // One SRV for the host render target, and the shared memory UAV if not bindless.
++  const u32 dest_bpe_log2 =
++      draw_state::kResolveCopyShaderInfo[static_cast<size_t>(copy_shader)].dest_bpe_log2;
++  gpu::d3d12::objects::DescriptorCPUGPUHandlePair descriptors[2];
++  if (!command_processor_.RequestOneUseSingleViewDescriptors(
++          bindless_resources_used_ ? 1u : 2u, descriptors)) {
++    return false;
++  }
++  ID3D12Device* device = command_processor_.GetD3D12Provider().GetDevice();
++  device->CopyDescriptorsSimple(1, descriptors[0].first, d3d12_rt.GetDescriptorSRV().GetHandle(),
++                                D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
++  D3D12_GPU_DESCRIPTOR_HANDLE descriptor_handle_dest;
++  if (bindless_resources_used_) {
++    descriptor_handle_dest =
++        command_processor_.GetSharedMemoryUintPow2BindlessUAVHandlePair(dest_bpe_log2).second;
++  } else {
++    shared_memory.WriteUintPow2UAVDescriptor(descriptors[1].first, dest_bpe_log2);
++    descriptor_handle_dest = descriptors[1].second;
++  }
++
++  command_processor_.PushTransitionBarrier(
++      d3d12_rt.GetResource(),
++      d3d12_rt.SetResourceState(D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE),
++      D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
++  shared_memory.UseForWriting();
++
++  DeferredCommandList& command_list = command_processor_.GetDeferredCommandList();
++  command_processor_.SetExternalPipeline(pipeline);
++  command_list.D3DSetComputeRootSignature(direct_resolve_root_signature_color_);
++  command_list.D3DSetComputeRootDescriptorTable(kDumpRootParameterColorEDRAM,
++                                                 descriptor_handle_dest);
++  command_list.D3DSetComputeRootDescriptorTable(kDumpRootParameterSource, descriptors[0].second);
++
++  // Resolve constants, with the dispatch tile slot carrying the gamma conversion flag.
++  const draw_state::ResolveCopyShaderConstants::DestRelative& constants =
++      copy_shader_constants.dest_relative;
++  u32 resolve_constants[] = {constants.edram_info.packed,
++                             constants.coordinate_info.packed,
++                             constants.dest_info.value,
++                             constants.dest_coordinate_info.packed,
++                             copy_shader_constants.dest_base,
++                             resolve_info.height_div_8,
++                             is_gamma_host_target ? 1u : 0u};
++  command_list.D3DSetComputeRoot32BitConstants(
++      kDumpRootParameterColorDirectResolve,
++      static_cast<u32>(std::size(resolve_constants)), resolve_constants, 0);
++
++  EDRAMDumpPitches pitches;
++  pitches.dest_pitch = dump_pitch;
++  pitches.source_pitch = rt_key.GetPitchTiles();
++  command_list.D3DSetComputeRoot32BitConstants(
++      kDumpRootParameterColorPitches, sizeof(pitches) / sizeof(u32), &pitches, 0);
++  EDRAMDumpOffsets offsets;
++  offsets.dispatch_first_tile = 0;
++  offsets.source_base_tiles = rt_key.base_tiles;
++  command_list.D3DSetComputeRoot32BitConstants(
++      kDumpRootParameterOffsets, sizeof(offsets) / sizeof(u32), &offsets, 0);
++
++  command_processor_.SubmitBarriers();
++  command_list.D3DDispatch(group_count_x, group_count_y, 1);
++  shared_memory.MarkUAVWritesCommitNeeded();
++  return true;
++}
++
+ bool D3D12RenderTargetCache::DirectResolveRenderTargets(
+     const draw_state::ResolveRequest& resolve_info,
+     const draw_state::ResolveCopyShaderConstants& copy_shader_constants, u32 dump_base,
+diff --git a/src/gpu/xenos/d3d12/render_target_cache.h b/src/gpu/xenos/d3d12/render_target_cache.h
+index d21b722..37f7c69 100644
+--- a/src/gpu/xenos/d3d12/render_target_cache.h
++++ b/src/gpu/xenos/d3d12/render_target_cache.h
+@@ -568,6 +568,21 @@ class D3D12RenderTargetCache final : public RenderTargetCache {
+    * or null if creation failed.
+    */
+   ID3D12PipelineState* GetOrCreateDumpPipeline(EDRAMDumpShaderKey key);
++  /** Direct host shader for a full resolve reading 8_8_8_8 host render targets. */
++  ID3D12PipelineState* GetOrCreateDirectHostResolvePipeline(
++      draw_state::ResolveCopyShaderIndex copy_shader, xenos::MSAASamples msaa_samples);
++
++  /**
++   * Resolves a converting copy from a full 8_8_8_8 host render target straight into shared memory
++   * in the destination's guest texture layout, if it is a supported case and a single supported
++   * render target covers the source. Returns false to let the caller dump and copy.
++   */
++  bool DirectHostFullResolve(
++      const draw_state::ResolveRequest& resolve_info,
++      const draw_state::ResolveCopyShaderConstants& copy_shader_constants,
++      draw_state::ResolveCopyShaderIndex copy_shader, u32 dump_base, u32 dump_row_length_used,
++      u32 dump_rows, u32 dump_pitch, u32 group_count_x, u32 group_count_y,
++      D3D12SharedMemory& shared_memory);
+ 
+   /**
+    * Writes the host render targets of dump_rectangles_ straight into shared memory in the
+@@ -638,6 +653,7 @@ class D3D12RenderTargetCache final : public RenderTargetCache {
+   /** Null if creation failed. */
+   std::unordered_map<EDRAMDumpShaderKey, ID3D12PipelineState*, EDRAMDumpShaderKey::Hasher>
+       dump_pipelines_;
++  std::unordered_map<u32, ID3D12PipelineState*> direct_host_resolve_pipelines_;
+   ID3D12RootSignature* direct_resolve_root_signature_color_ = nullptr;
+   ID3D12RootSignature* direct_resolve_root_signature_depth_ = nullptr;
+ 
+diff --git a/src/gpu/xenos/d3d12/texture_cache.cpp b/src/gpu/xenos/d3d12/texture_cache.cpp
+index 52c41c4..b21acb1 100644
 --- a/src/gpu/xenos/d3d12/texture_cache.cpp
 +++ b/src/gpu/xenos/d3d12/texture_cache.cpp
-@@ -569,6 +569,18 @@
+@@ -569,6 +569,18 @@ D3D12TextureCache::SamplerParameters D3D12TextureCache::GetSamplerParameters(
      const D3D12Shader::SamplerBinding& binding) const {
    const auto& regs = GetRegisterFile();
    xenos::TextureFetch fetch = regs.GetTextureFetch(binding.fetch_constant);
@@ -267,7 +553,7 @@
  
    SamplerParameters parameters;
  
-@@ -610,7 +622,6 @@
+@@ -610,7 +622,6 @@ D3D12TextureCache::SamplerParameters D3D12TextureCache::GetSamplerParameters(
    xenos::AnisoFilter aniso_filter = binding.aniso_filter == xenos::AnisoFilter::kUseFetchConst
                                          ? fetch.aniso_filter
                                          : binding.aniso_filter;
@@ -275,7 +561,7 @@
    if (anisotropic_override > -1 && anisotropic_override < 6 && has_mips && !mip_base_map &&
        min_mag_linear && mip_filter_bilinear_or_trilinear) {
      aniso_filter = static_cast<xenos::AnisoFilter>(anisotropic_override);
-@@ -628,6 +639,14 @@
+@@ -628,6 +639,14 @@ D3D12TextureCache::SamplerParameters D3D12TextureCache::GetSamplerParameters(
    }
    parameters.mip_base_map = mip_base_map;
  
@@ -290,9 +576,11 @@
    return parameters;
  }
  
+diff --git a/src/gpu/xenos/d3d12/texture_cache.h b/src/gpu/xenos/d3d12/texture_cache.h
+index f4c882f..93d0e6b 100644
 --- a/src/gpu/xenos/d3d12/texture_cache.h
 +++ b/src/gpu/xenos/d3d12/texture_cache.h
-@@ -274,12 +274,23 @@
+@@ -274,12 +274,23 @@ class D3D12TextureCache final : public TextureCache {
      }
  
      u32 GetSRVDescriptorIndex(SRVDescriptorKey descriptor_key) const {
@@ -317,7 +605,7 @@
      }
  
     private:
-@@ -289,6 +300,8 @@
+@@ -289,6 +300,8 @@ class D3D12TextureCache final : public TextureCache {
  
      /** Bindful uses the non shader visible cache, bindless the global shader visible heap. */
      std::unordered_map<SRVDescriptorKey, u32, SRVDescriptorKey::Hasher> srv_descriptors_;
@@ -326,7 +614,7 @@
    };
  
    static constexpr u32 kSRVDescriptorCachePageSize = 65536;
-@@ -438,6 +451,19 @@
+@@ -438,6 +451,19 @@ class D3D12TextureCache final : public TextureCache {
  
    static constexpr const HostFormat (&kHostFormats)[64] = texture_host_formats::kHostFormats;
  
@@ -346,6 +634,8 @@
    D3D12CommandProcessor& command_processor_;
    bool bindless_resources_used_;
  
+diff --git a/src/gpu/xenos/pipeline/render_target/cache.cpp b/src/gpu/xenos/pipeline/render_target/cache.cpp
+index cf6ac95..034d2ed 100644
 --- a/src/gpu/xenos/pipeline/render_target/cache.cpp
 +++ b/src/gpu/xenos/pipeline/render_target/cache.cpp
 @@ -10,6 +10,7 @@
@@ -356,7 +646,7 @@
  #include <cmath>
  #include <cstring>
  #include <iterator>
-@@ -362,6 +363,8 @@
+@@ -362,6 +363,8 @@ void RenderTargetCache::DestroyAllRenderTargets() noexcept {
    ownership_ranges_.clear();
    render_targets_.clear();
    render_targets_host_memory_usage_ = 0;
@@ -365,7 +655,7 @@
    REX_PERF_SET("render_targets_live", 0);
    REX_PERF_SET("render_target_memory_bytes", 0);
  }
-@@ -371,6 +374,7 @@
+@@ -371,6 +374,7 @@ void RenderTargetCache::ShutdownCommon() noexcept {
  }
  
  void RenderTargetCache::ClearCache() {
@@ -373,7 +663,7 @@
    if (!render_targets_.empty()) {
      std::unordered_set<RenderTargetKey, RenderTargetKey::Hasher> used_render_targets;
      ForEachEDRAMOwner([&](RenderTargetKey owner) { used_render_targets.emplace(owner); });
-@@ -387,6 +391,7 @@
+@@ -387,6 +391,7 @@ void RenderTargetCache::ClearCache() {
            render_targets_.erase(it);
          }
        }
@@ -381,7 +671,7 @@
        REX_PERF_SET("render_targets_live", static_cast<i64>(render_targets_.size()));
        REX_PERF_SET("render_target_memory_bytes",
                     static_cast<i64>(render_targets_host_memory_usage_));
-@@ -404,8 +409,145 @@
+@@ -404,8 +409,145 @@ bool RenderTargetCache::Update(bool is_rasterization_done,
                                 const Shader* pixel_shader) {
    const xenos::RegisterFile& regs = GetRegisterFile();
    bool interlock_barrier_only = GetPath() == Path::kPixelShaderInterlock;
@@ -527,7 +817,7 @@
  
    auto rb_surface_info = regs.Get<xenos::reg::RB_SURFACE_INFO>();
    xenos::MSAASamples msaa_samples = rb_surface_info.msaa_samples;
-@@ -510,6 +652,8 @@
+@@ -510,6 +652,8 @@ bool RenderTargetCache::Update(bool is_rasterization_done,
    }
  
    if (!depth_and_color_rts_used_bits) {
@@ -536,7 +826,7 @@
      std::ranges::fill(last_update_used_render_targets_, nullptr);
      if (are_accumulated_render_targets_valid_) {
        for (const RenderTarget* render_target : last_update_accumulated_render_targets_) {
-@@ -563,6 +707,11 @@
+@@ -563,6 +707,11 @@ bool RenderTargetCache::Update(bool is_rasterization_done,
                       << (((rts_are_64bpp >> rt_base_last.second) & 1) ^ 1));
    }
  
@@ -548,7 +838,7 @@
    RenderTargetKey rt_keys[1 + xenos::kMaxColorRenderTargets];
    RenderTarget* rts[1 + xenos::kMaxColorRenderTargets];
    u32 rt_lengths_tiles[1 + xenos::kMaxColorRenderTargets];
-@@ -581,9 +730,25 @@
+@@ -581,9 +730,25 @@ bool RenderTargetCache::Update(bool is_rasterization_done,
      rt_key.is_depth = rt_bit_index == 0;
      rt_key.resource_format = resource_formats[rt_bit_index];
      if (!interlock_barrier_only) {
@@ -577,7 +867,7 @@
        }
        rts[rt_bit_index] = render_target;
      }
-@@ -598,6 +763,7 @@
+@@ -598,6 +763,7 @@ bool RenderTargetCache::Update(bool is_rasterization_done,
    }
  
    if (interlock_barrier_only) {
@@ -585,7 +875,7 @@
      // The full barrier may clear the ownership map, so check for an overlap needing it first.
      bool interlock_barrier_needed = false;
      for (u32 i = 0; i < edram_bases_sorted_count; ++i) {
-@@ -615,10 +781,35 @@
+@@ -615,10 +781,35 @@ bool RenderTargetCache::Update(bool is_rasterization_done,
  
    // Transfers are assumed to succeed from here on, even if the implementation fails them.
  
@@ -625,7 +915,7 @@
    // One draw writes depth and stencil in a transfer, so both are cut or neither.
    constexpr u32 kOverwrittenDepthStencil = kOverwrittenDepth | kOverwrittenStencil;
    if (!IsStencilDeferred() &&
-@@ -670,6 +861,7 @@
+@@ -670,6 +861,7 @@ bool RenderTargetCache::Update(bool is_rasterization_done,
    }
  
    if (interlock_barrier_only) {
@@ -633,7 +923,7 @@
      return true;
    }
  
-@@ -731,6 +923,25 @@
+@@ -731,6 +923,25 @@ bool RenderTargetCache::Update(bool is_rasterization_done,
                             last_update_accumulated_render_targets_[0]->GetKey());
    }
  
@@ -659,7 +949,7 @@
    return true;
  }
  
-@@ -1199,6 +1410,7 @@
+@@ -1199,6 +1410,7 @@ RenderTargetCache::RenderTarget* RenderTargetCache::ReuseRenderTarget(RenderTarg
    RenderTarget* render_target = node.mapped().get();
    render_target->SetKey(key);
    render_targets_.insert(std::move(node));
@@ -667,22 +957,24 @@
    REXGPU_DEBUG("Reusing render target {} as {}", old_key.GetDebugName(), key.GetDebugName());
    REX_PERF_INC("render_targets_reused");
    RenderTargetReused(*render_target, old_key);
+diff --git a/src/gpu/xenos/pipeline/render_target/cache.h b/src/gpu/xenos/pipeline/render_target/cache.h
+index 33dffff..38f3b9d 100644
 --- a/src/gpu/xenos/pipeline/render_target/cache.h
 +++ b/src/gpu/xenos/pipeline/render_target/cache.h
-@@ -149,6 +149,12 @@
+@@ -148,6 +148,12 @@ class REX_GPU_XENOS_API RenderTargetCache : public rex::NonCopyable {
+    */
    bool IsLastUpdateTransferSkipped() const { return last_update_transfer_skipped_; }
  
-   /**
++  /**
 +   * True when the last Update had the same derived inputs as the one before it and changed
 +   * nothing, so the implementation can skip its post-update work too.
 +   */
 +  bool IsLastUpdateRepeated() const { return last_update_repeated_; }
 +
-+  /**
+   /**
     * Returns a mask where bit 0 is set when a depth render target is bound on the host and bits 1
     * and up are set for bound color render targets. The mask has one bit per bound render target.
-    *
-@@ -507,7 +513,10 @@
+@@ -507,7 +513,10 @@ class REX_GPU_XENOS_API RenderTargetCache : public rex::NonCopyable {
      return stencil_restore_transfers_;
    }
  
@@ -694,7 +986,7 @@
    RenderTarget* const* GetLastUpdateAccumulatedRenderTargets() const {
      REX_ASSERT(GetPath() == Path::kHostRenderTargets);
      return last_update_accumulated_render_targets_;
-@@ -584,6 +593,12 @@
+@@ -584,6 +593,12 @@ class REX_GPU_XENOS_API RenderTargetCache : public rex::NonCopyable {
    /** Clears the ownership ranges after a barrier committed interlocked writes to all EDRAM. */
    void PixelShaderInterlockFullEDRAMBarrierPlaced();
  
@@ -707,7 +999,7 @@
   private:
    const xenos::RegisterFile& register_file_;
    const XenosSettings& settings_;
-@@ -775,6 +790,64 @@
+@@ -775,6 +790,64 @@ class REX_GPU_XENOS_API RenderTargetCache : public rex::NonCopyable {
    bool last_update_transfer_skipped_ = false;
    std::vector<RenderTarget*> stencil_restore_render_targets_;
    std::vector<std::vector<Transfer>> stencil_restore_transfers_;
@@ -772,9 +1064,11 @@
  };
  
  }  // namespace rex::gpu
+diff --git a/src/gpu/xenos/pipeline/texture/cache.cpp b/src/gpu/xenos/pipeline/texture/cache.cpp
+index 85f8f8b..becc3ea 100644
 --- a/src/gpu/xenos/pipeline/texture/cache.cpp
 +++ b/src/gpu/xenos/pipeline/texture/cache.cpp
-@@ -373,6 +373,7 @@
+@@ -373,6 +373,7 @@ void TextureCache::CompletedSubmissionUpdated(u64 completed_submission_index) {
        REX_ASSERT(found_texture_it->second.get() == texture);
        textures_.erase(found_texture_it);
      }
@@ -782,7 +1076,7 @@
    }
    if (destroyed_any) {
      REX_PROFILE_PLOT("gpu/texture_cache/textures", textures_.size());
-@@ -562,9 +563,30 @@
+@@ -562,9 +563,30 @@ void TextureCache::RequestTextures(u32 used_texture_mask, u32 forced_filtering_t
      u32 in_sync_check = outdated_check & texture_bindings_in_sync_;
      while (rex::bit_scan_forward(in_sync_check, &index)) {
        in_sync_check &= ~(UINT32_C(1) << index);
@@ -791,7 +1085,7 @@
 +      TextureBinding& binding = texture_bindings_[index];
 +      if (!IsTextureBindingOutdated(binding)) {
 +        continue;
-       }
++      }
 +      // The fetch constant is unchanged, so only the texture contents need reloading.
 +      // Reuse the cached key, swizzles and conversion bits when all needed textures exist.
 +      bool needs_texture = true;
@@ -799,7 +1093,7 @@
 +      if (IsSignedVersionSeparateForFormat(binding.key)) {
 +        needs_texture = xenos::HasNonSignedComponent(binding.swizzled_signs);
 +        needs_texture_signed = xenos::HasSignedComponent(binding.swizzled_signs);
-+      }
+       }
 +      if ((!needs_texture || binding.texture != nullptr) &&
 +          (!needs_texture_signed || binding.texture_signed != nullptr)) {
 +        REX_PERF_INC("texture_reloads_reusing_binding");
@@ -815,7 +1109,7 @@
      }
      u32 textures_remaining = used_texture_mask & ~texture_bindings_in_sync_;
      while (rex::bit_scan_forward(textures_remaining, &index)) {
-@@ -700,6 +722,7 @@
+@@ -700,6 +722,7 @@ void TextureCache::RequestTextures(u32 used_texture_mask, u32 forced_filtering_t
      }
    }
    if (bindings_changed) {
@@ -823,7 +1117,7 @@
      UpdateHostTextureBindings(bindings_changed);
    }
  }
-@@ -895,10 +918,31 @@
+@@ -895,10 +918,31 @@ void TextureCache::WatchCallback(void* context, [[maybe_unused]] void* data, u64
  void TextureCache::DestroyAllTextures(bool from_destructor) {
    ResetTextureBindings(from_destructor);
    textures_.clear();
@@ -855,7 +1149,7 @@
    if (IsDrawResolutionScaled() && key.tiled && IsScaledResolveSupportedForFormat(key)) {
      xenos::GuestTextureLayout scaled_resolve_guest_layout = key.GetGuestLayout();
      if ((scaled_resolve_guest_layout.base.level_data_extent_bytes &&
-@@ -910,6 +954,18 @@
+@@ -910,6 +954,18 @@ TextureCache::Texture* TextureCache::FindOrCreateTexture(TextureKey key) {
        key.scaled_resolve = 1;
      }
    }
@@ -874,7 +1168,7 @@
  
    auto get_host_extent = [this, &key](u32& host_width_out, u32& host_height_out,
                                        u32& host_depth_or_array_size_out) {
-@@ -986,9 +1042,16 @@
+@@ -986,9 +1042,16 @@ TextureCache::Texture* TextureCache::FindOrCreateTexture(TextureKey key) {
      get_host_extent(host_width, host_height, host_depth_or_array_size);
    }
  
@@ -894,7 +1188,7 @@
    }
  
    Texture* texture;
-@@ -1002,6 +1065,7 @@
+@@ -1002,6 +1065,7 @@ TextureCache::Texture* TextureCache::FindOrCreateTexture(TextureKey key) {
      texture = textures_.emplace(key, std::move(new_texture)).first->second.get();
    }
    REX_PROFILE_PLOT("gpu/texture_cache/textures", textures_.size());
@@ -902,7 +1196,7 @@
    texture->LogAction("Created");
    return texture;
  }
-@@ -1341,6 +1405,9 @@
+@@ -1341,6 +1405,9 @@ void TextureCache::ResetTextureBindings(bool from_destructor) {
      bindings_reset |= UINT32_C(1) << i;
    }
    texture_bindings_in_sync_ &= ~bindings_reset;
@@ -912,9 +1206,11 @@
    if (!from_destructor && bindings_reset) {
      UpdateHostTextureBindings(bindings_reset);
    }
+diff --git a/src/gpu/xenos/pipeline/texture/cache.h b/src/gpu/xenos/pipeline/texture/cache.h
+index d82ff14..f586c61 100644
 --- a/src/gpu/xenos/pipeline/texture/cache.h
 +++ b/src/gpu/xenos/pipeline/texture/cache.h
-@@ -490,6 +490,11 @@
+@@ -490,6 +490,11 @@ class REX_GPU_XENOS_API TextureCache : public rex::NonCopyable {
      u64 texture_signed_uid;
    };
    void GetActiveTextureBindingKey(u32 fetch_constant_index, ActiveTextureBindingKey& key_out) const;
@@ -926,7 +1222,7 @@
    bool IsActiveTextureBindingKeyUpToDate(u32 fetch_constant_index,
                                           const ActiveTextureBindingKey& key) const;
  
-@@ -767,6 +772,16 @@
+@@ -767,6 +772,16 @@ class REX_GPU_XENOS_API TextureCache : public rex::NonCopyable {
    u64 texture_uid_last_ = 0;
  
    std::unordered_map<TextureKey, std::unique_ptr<Texture>, TextureKey::Hasher> textures_;
@@ -943,7 +1239,7 @@
  
    u64 textures_total_host_memory_usage_ = 0;
  
-@@ -777,6 +792,7 @@
+@@ -777,6 +792,7 @@ class REX_GPU_XENOS_API TextureCache : public rex::NonCopyable {
    std::atomic<bool> texture_became_outdated_{false};
  
    std::array<TextureBinding, xenos::kTextureFetchConstantCount> texture_bindings_;
@@ -951,9 +1247,281 @@
    u32 texture_bindings_in_sync_ = 0;
    /** Bindings to check for outdated textures at their next use. */
    u32 texture_bindings_outdated_check_ = 0;
+diff --git a/src/gpu/xenos/shaders/resolve.hlsli b/src/gpu/xenos/shaders/resolve.hlsli
+index 5a30b52..1fcc8b7 100644
+--- a/src/gpu/xenos/shaders/resolve.hlsli
++++ b/src/gpu/xenos/shaders/resolve.hlsli
+@@ -7,6 +7,25 @@
+ // XE_RESOLVE_SCALED is 1 with resolution scaling, XE_RESOLVE_CLEAR is 1 in the clears.
+ 
+ // ResolveCopyShaderConstants and ResolveClearShaderConstants in draw_state.h.
++#if XE_RESOLVE_DIRECT_HOST
++// Direct host resolve reads the constants from the direct resolve root signature.
++cbuffer XeDirectResolveOffsets : register(b0) {
++  uint xe_direct_offsets;
++};
++cbuffer XeDirectResolvePitches : register(b1) {
++  uint xe_direct_pitches;
++};
++cbuffer XeDirectResolveConstants : register(b2) {
++  uint xe_resolve_edram_info;
++  uint xe_resolve_coordinate_info;
++  uint xe_resolve_dest_info;
++  uint xe_resolve_dest_coordinate_info;
++  uint xe_resolve_dest_base;
++  uint xe_resolve_height_div8;
++  // Bit 0 converts a linear UNORM16 gamma host target to PWL codes.
++  uint xe_direct_flags;
++};
++#else
+ #ifdef XESL_LANGUAGE_GLSL
+ layout(push_constant) uniform ResolveConstants {
+ #else
+@@ -25,6 +44,7 @@ cbuffer ResolveConstants : register(b0) {
+ #endif
+ #endif
+ };
++#endif
+ 
+ #ifdef XESL_LANGUAGE_GLSL
+ layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+@@ -133,12 +153,42 @@ uint XeResolveFirstSample() {
+   return sample_select == kXenosCopySampleSelect_23 ? 2u : 0u;
+ }
+ 
++#if XE_RESOLVE_DIRECT_HOST
++// Encodes the first pixel of a run in the source host render target and its sample coordinates.
++uint XeResolveSourceDword(uint2 pixel, uint msaa_samples, bool is_depth, uint is_64bpp) {
++#if XE_RESOLVE_DIRECT_MSAA == 1
++  const uint2 msaa_log2 = uint2(0u, 0u);
++#elif XE_RESOLVE_DIRECT_MSAA == 2
++  const uint2 msaa_log2 = uint2(0u, 1u);
++#else
++  const uint2 msaa_log2 = uint2(1u, 1u);
++#endif
++  uint first_sample = XeResolveFirstSample();
++  uint2 position = ((pixel + XeResolveEDRAMOffset()) << msaa_log2) +
++                   uint2(first_sample >> 1u, first_sample & 1u);
++  // The source is a 32bpp color render target with 80x16-sample EDRAM tiles.
++  uint2 tile = position / uint2(80u, 16u);
++  uint2 in_tile = position - tile * uint2(80u, 16u);
++  uint edram_tile =
++      XeResolveEDRAMBaseTiles() + tile.y * XeResolveEDRAMPitchTiles() + tile.x;
++  uint source_base = (xe_direct_offsets >> 12u) & 2047u;
++  uint source_pitch = (xe_direct_pitches >> 10u) & 1023u;
++  uint source_tile = edram_tile - source_base;
++  uint2 tile_pixels = uint2(80u, 16u) >> msaa_log2;
++  uint2 host_pixel = uint2(source_tile % source_pitch, source_tile / source_pitch) * tile_pixels +
++                     (in_tile >> msaa_log2);
++  uint sx = in_tile.x & ((1u << msaa_log2.x) - 1u);
++  uint sy = in_tile.y & ((1u << msaa_log2.y) - 1u);
++  return host_pixel.x | (host_pixel.y << 14u) | (sx << 28u) | (sy << 29u);
++}
++#else
+ // The dword of the first sample of a pixel in the EDRAM.
+ uint XeResolveSourceDword(uint2 pixel, uint msaa_samples, bool is_depth, uint is_64bpp) {
+   return XeEDRAMOffset(
+       uint2(pixel.x, max(pixel.y, XeResolveHalfPixelFill().y)) + XeResolveEDRAMOffset(),
+       msaa_samples, is_depth, is_64bpp, XeResolveFirstSample());
+ }
++#endif
+ 
+ // The byte of a pixel in the destination. Scaled, each run of pixels next to each other in guest
+ // memory becomes scale.x * scale.y host runs that go down first.
+diff --git a/src/gpu/xenos/shaders/resolve_full.hlsli b/src/gpu/xenos/shaders/resolve_full.hlsli
+index f9c45d5..0d314c4 100644
+--- a/src/gpu/xenos/shaders/resolve_full.hlsli
++++ b/src/gpu/xenos/shaders/resolve_full.hlsli
+@@ -26,7 +26,15 @@
+ #define kXenosColorFormat_10_11_11_AS_16_16_16_16 55u
+ #define kXenosColorFormat_11_11_10_AS_16_16_16_16 56u
+ 
++#if XE_RESOLVE_DIRECT_HOST
++#if XE_RESOLVE_DIRECT_MSAA == 1
++Texture2D<float4> xe_resolve_host_source : register(t0);
++#else
++Texture2DMS<float4> xe_resolve_host_source : register(t0);
++#endif
++#else
+ XE_SOURCE_BUFFER(xe_resolve_edram, 0, 0);
++#endif
+ 
+ bool XeResolveIsAverage() { return XeResolveSampleSelect() >= kXenosCopySampleSelect_01; }
+ uint XeResolveDestFormat() { return (xe_resolve_dest_info >> 7u) & 63u; }
+@@ -89,6 +97,63 @@ XeResolveColors XeResolveAdd(XeResolveColors a, XeResolveColors b) {
+   return a;
+ }
+ 
++#if XE_RESOLVE_DIRECT_HOST
++// Tokens add 1 per pixel along X, 1 << 29 for the next sample row and 1 << 28 for the next
++// sample column.
++uint XeResolvePixelStride() { return 1u; }
++uint XeResolveSampleRowStride() { return 1u << 29u; }
++uint XeResolveSampleStride() { return 1u << 28u; }
++
++float3 XeDirectHostPWLGamma(float3 value) {
++  // Gamma render targets are stored as linear in UNORM16, while the EDRAM holds PWL codes.
++  bool3 high = value >= float3(128.0 / 1023.0, 128.0 / 1023.0, 128.0 / 1023.0);
++  bool3 top = value >= float3(512.0 / 1023.0, 512.0 / 1023.0, 512.0 / 1023.0);
++  bool3 mid = value >= float3(64.0 / 1023.0, 64.0 / 1023.0, 64.0 / 1023.0);
++  float3 scale = float3(top ? (1023.0 / 8.0) : (high ? (1023.0 / 4.0) : (mid ? (1023.0 / 2.0) : 1023.0)));
++  float3 offset = float3(top ? (128.0 / 255.0) : (high ? (64.0 / 255.0) : (mid ? (32.0 / 255.0) : 0.0)));
++  return floor(value * scale) * (1.0 / 255.0) + offset;
++}
++
++uint XeDirectHostPackColor(float4 color) {
++  uint4 bytes = uint4(saturate(color) * 255.0 + 0.5);
++  return bytes.x | (bytes.y << 8u) | (bytes.z << 16u) | (bytes.w << 24u);
++}
++
++uint4 XeResolveLoadDwords(uint source, uint stride) {
++  // The 4 pixels of a thread are consecutive along X in the host render target.
++  int2 position = int2(source & 0x3FFFu, (source >> 14u) & 0x3FFFu);
++  uint sx = (source >> 28u) & 1u;
++  uint sy = (source >> 29u) & 1u;
++  float4 color_0;
++  float4 color_1;
++  float4 color_2;
++  float4 color_3;
++#if XE_RESOLVE_DIRECT_MSAA == 1
++  color_0 = xe_resolve_host_source.Load(int3(position, 0));
++  color_1 = xe_resolve_host_source.Load(int3(position + int2(1, 0), 0));
++  color_2 = xe_resolve_host_source.Load(int3(position + int2(2, 0), 0));
++  color_3 = xe_resolve_host_source.Load(int3(position + int2(3, 0), 0));
++#else
++#if XE_RESOLVE_DIRECT_MSAA == 2
++  int sample_index = int(sy ^ 1u);
++#else
++  int sample_index = int(sx | (sy << 1u));
++#endif
++  color_0 = xe_resolve_host_source.Load(position, sample_index);
++  color_1 = xe_resolve_host_source.Load(position + int2(1, 0), sample_index);
++  color_2 = xe_resolve_host_source.Load(position + int2(2, 0), sample_index);
++  color_3 = xe_resolve_host_source.Load(position + int2(3, 0), sample_index);
++#endif
++  if ((xe_direct_flags & 1u) != 0u) {
++    color_0.rgb = XeDirectHostPWLGamma(color_0.rgb);
++    color_1.rgb = XeDirectHostPWLGamma(color_1.rgb);
++    color_2.rgb = XeDirectHostPWLGamma(color_2.rgb);
++    color_3.rgb = XeDirectHostPWLGamma(color_3.rgb);
++  }
++  return uint4(XeDirectHostPackColor(color_0), XeDirectHostPackColor(color_1),
++               XeDirectHostPackColor(color_2), XeDirectHostPackColor(color_3));
++}
++#else
+ // The dwords from a pixel to the next one.
+ uint XeResolvePixelStride() {
+   return 1u << (XeResolveIs64BPP() + XeSamplesLog2(XeResolveMSAASamples()).x);
+@@ -110,6 +175,7 @@ uint4 XeResolveLoadDwords(uint source, uint stride) {
+   }
+   return dwords;
+ }
++#endif
+ 
+ #if XE_RESOLVE_PIXELS == 4
+ #define XE_RESOLVE_UNPACK(function) \
+@@ -139,6 +205,14 @@ float4 XeUnpackFloat3232(uint2 value) { return float4(asfloat(value), 0.0, 0.0);
+ // One sample of each pixel.
+ XeResolveColors XeResolveLoadSamples(uint source) {
+   XeResolveColors colors;
++#if XE_RESOLVE_DIRECT_HOST
++  uint4 dwords = XeResolveLoadDwords(source, XeResolvePixelStride());
++  colors.pixel_0 = XeUnpackUNorm8888(dwords.x);
++  colors.pixel_1 = XeUnpackUNorm8888(dwords.y);
++  colors.pixel_2 = XeUnpackUNorm8888(dwords.z);
++  colors.pixel_3 = XeUnpackUNorm8888(dwords.w);
++  return colors;
++#else
+   uint stride = XeResolvePixelStride();
+   uint edram_format = XeResolveEDRAMFormat();
+   XE_BRANCH if (XeResolveIs64BPP() != 0u) {
+@@ -218,6 +292,7 @@ XeResolveColors XeResolveLoadSamples(uint source) {
+     }
+   }
+   return colors;
++#endif
+ }
+ 
+ // The colors of the pixels from the dword of the first sample of the first one, averaged, with the
+diff --git a/src/gpu/xenos/shaders/resolve_full_32bpp.hlsli b/src/gpu/xenos/shaders/resolve_full_32bpp.hlsli
+index e9bc948..537d432 100644
+--- a/src/gpu/xenos/shaders/resolve_full_32bpp.hlsli
++++ b/src/gpu/xenos/shaders/resolve_full_32bpp.hlsli
+@@ -79,10 +79,10 @@ uint4 XeResolveAverageUNorm(uint source, bool is_2_10_10_10) {
+   uint samples_log2 = 1u;
+   XE_BRANCH if (XeResolveSampleSelect() >= kXenosCopySampleSelect_0123) {
+     samples_log2 = 2u;
+-    XeResolveAddSamples(XeResolveLoadDwords(source + 1u, stride), is_2_10_10_10, red_blue,
+-                        green_alpha);
+-    XeResolveAddSamples(XeResolveLoadDwords(next_row + 1u, stride), is_2_10_10_10, red_blue,
+-                        green_alpha);
++    XeResolveAddSamples(XeResolveLoadDwords(source + XeResolveSampleStride(), stride),
++                        is_2_10_10_10, red_blue, green_alpha);
++    XeResolveAddSamples(XeResolveLoadDwords(next_row + XeResolveSampleStride(), stride),
++                        is_2_10_10_10, red_blue, green_alpha);
+   }
+   bool swap_red_blue = XeResolveDestSwap();
+   if (is_2_10_10_10) {
+diff --git a/src/gpu/xenos/shaders/resolve_host_full_16bpp_4x.cs.hlsl b/src/gpu/xenos/shaders/resolve_host_full_16bpp_4x.cs.hlsl
+new file mode 100644
+index 0000000..b16caff
+--- /dev/null
++++ b/src/gpu/xenos/shaders/resolve_host_full_16bpp_4x.cs.hlsl
+@@ -0,0 +1,5 @@
++// Direct host resolve from 8_8_8_8 to 16bpp, 4x MSAA.
++#define XE_RESOLVE_SCALED 0
++#define XE_RESOLVE_DIRECT_HOST 1
++#define XE_RESOLVE_DIRECT_MSAA 4
++#include "resolve_full_16bpp.hlsli"
+diff --git a/src/gpu/xenos/shaders/resolve_host_full_32bpp_2x.cs.hlsl b/src/gpu/xenos/shaders/resolve_host_full_32bpp_2x.cs.hlsl
+new file mode 100644
+index 0000000..2337da7
+--- /dev/null
++++ b/src/gpu/xenos/shaders/resolve_host_full_32bpp_2x.cs.hlsl
+@@ -0,0 +1,5 @@
++// Direct host resolve from 8_8_8_8 to 32bpp, 2x MSAA.
++#define XE_RESOLVE_SCALED 0
++#define XE_RESOLVE_DIRECT_HOST 1
++#define XE_RESOLVE_DIRECT_MSAA 2
++#include "resolve_full_32bpp.hlsli"
+diff --git a/src/gpu/xenos/shaders/resolve_host_full_32bpp_4x.cs.hlsl b/src/gpu/xenos/shaders/resolve_host_full_32bpp_4x.cs.hlsl
+new file mode 100644
+index 0000000..ecd4d68
+--- /dev/null
++++ b/src/gpu/xenos/shaders/resolve_host_full_32bpp_4x.cs.hlsl
+@@ -0,0 +1,5 @@
++// Direct host resolve from 8_8_8_8 to 32bpp, 4x MSAA.
++#define XE_RESOLVE_SCALED 0
++#define XE_RESOLVE_DIRECT_HOST 1
++#define XE_RESOLVE_DIRECT_MSAA 4
++#include "resolve_full_32bpp.hlsli"
+diff --git a/src/gpu/xenos/shaders/resolve_host_full_8bpp_1x.cs.hlsl b/src/gpu/xenos/shaders/resolve_host_full_8bpp_1x.cs.hlsl
+new file mode 100644
+index 0000000..43a3824
+--- /dev/null
++++ b/src/gpu/xenos/shaders/resolve_host_full_8bpp_1x.cs.hlsl
+@@ -0,0 +1,5 @@
++// Direct host resolve from 8_8_8_8 to 8bpp, 1x MSAA.
++#define XE_RESOLVE_SCALED 0
++#define XE_RESOLVE_DIRECT_HOST 1
++#define XE_RESOLVE_DIRECT_MSAA 1
++#include "resolve_full_8bpp.hlsli"
+diff --git a/src/gpu/xenos/shaders/resolve_host_full_8bpp_4x.cs.hlsl b/src/gpu/xenos/shaders/resolve_host_full_8bpp_4x.cs.hlsl
+new file mode 100644
+index 0000000..ea1cc04
+--- /dev/null
++++ b/src/gpu/xenos/shaders/resolve_host_full_8bpp_4x.cs.hlsl
+@@ -0,0 +1,5 @@
++// Direct host resolve from 8_8_8_8 to 8bpp, 4x MSAA.
++#define XE_RESOLVE_SCALED 0
++#define XE_RESOLVE_DIRECT_HOST 1
++#define XE_RESOLVE_DIRECT_MSAA 4
++#include "resolve_full_8bpp.hlsli"
+diff --git a/src/gpu/xenos/shared_memory.cpp b/src/gpu/xenos/shared_memory.cpp
+index 56dd456..e61d59c 100644
 --- a/src/gpu/xenos/shared_memory.cpp
 +++ b/src/gpu/xenos/shared_memory.cpp
-@@ -483,7 +483,9 @@
+@@ -483,7 +483,9 @@ bool SharedMemory::RequestRanges(const std::pair<u32, u32>* ranges, size_t count
    }
  
    // Allocate every range, valid or not: a resolve can make pages valid without allocating them.
@@ -964,7 +1532,7 @@
    for (size_t i = 0; i < count; ++i) {
      u32 start = ranges[i].first;
      u32 length = ranges[i].second;
-@@ -493,24 +495,24 @@
+@@ -493,24 +495,24 @@ bool SharedMemory::RequestRanges(const std::pair<u32, u32>* ranges, size_t count
      if (!AllocateHostGPUMemory(start, length)) {
        return false;
      }
@@ -1002,9 +1570,11 @@
    size_t merged_write = 0;
    for (size_t i = 1; i < merged_ranges_.size(); ++i) {
      std::pair<u32, u32>& range_previous = merged_ranges_[merged_write];
+diff --git a/src/gpu/xenos/xenos_counters.h b/src/gpu/xenos/xenos_counters.h
+index 06277ae..aeff112 100644
 --- a/src/gpu/xenos/xenos_counters.h
 +++ b/src/gpu/xenos/xenos_counters.h
-@@ -76,6 +76,9 @@
+@@ -76,6 +76,9 @@ inline constexpr auto kXenosCounters = std::to_array<XenosCounter>({
      {"memexport_whole_memory_draws"},
      {"memexport_index_snapshots"},
      {"render_target_changes"},
@@ -1014,3 +1584,28 @@
  });
  
  /**
+diff --git a/src/gpu/xenos/xenos_settings.h b/src/gpu/xenos/xenos_settings.h
+index a949d86..23e3a90 100644
+--- a/src/gpu/xenos/xenos_settings.h
++++ b/src/gpu/xenos/xenos_settings.h
+@@ -74,11 +74,16 @@ class XenosSettings : public SettingOwner {
+               "Execute the unclipped draw vertex shader on the CPU");
+   REX_SETTING(bool, execute_unclipped_draw_vs_on_cpu_with_scissor, false,
+               "Execute the unclipped draw vertex shader on the CPU with scissor");
+-  REX_SETTING(bool, clear_memory_page_state, true,
+-              "Refresh the page valid state from GPU written memory at frame end. Turning it off "
+-              "lowers CPU cost but may break memory coherency");
++  // Off as in Xenia, where it is a workaround for games with missing character models. When on,
++  // every CPU-written page the GPU read is uploaded again after each frame, even if unchanged;
++  // CPU writes are already tracked by the write watches.
++  REX_SETTING(bool, clear_memory_page_state, false,
++              "Refresh the page valid state from GPU written memory at frame end, which reuploads "
++              "every CPU-written page each frame. Turn on only if a game shows stale data");
++  // RDR1 town writes many small ranges; exact invalidation halves texture reloads and shared
++  // memory upload ranges with a net GPU saving at both memory clock levels.
+   REX_SETTING(
+-      bool, exact_write_invalidation, false,
++      bool, exact_write_invalidation, true,
+       "Invalidate only the pages a CPU write touches, which gives fewer texture reloads and "
+       "uploads but more write faults. When off, a write also invalidates "
+       "pages around it, within a block of 64 pages, up to the nearest page the GPU wrote or "

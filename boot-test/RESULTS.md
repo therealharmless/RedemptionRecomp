@@ -279,6 +279,69 @@ out/build/win-amd64/Debug/RedemptionRecomp.exe --title.game_root=assets --runtim
 - Log comparison: `officialrd` and `final60` both produced 44-line `stdout.log` files with 27 info-prefixed lines, 7 warnings, 10 detail lines, 0 error/critical lines, one `xstart` hook line, and one perf run-limit line. Both `stderr.log` files are 0 bytes. After removing timestamps, thread IDs, and timing/address values, all 44 lines are identical between the two runs.
 - The earlier local RelWithDebInfo DLL (`b49770...`) was restored after the test. The `officialrd-20261230-222726` output folder remains in ignored `boot-test/logs/town-perf/`.
 
+### 6.15 Freebuff comparison and GPU memory clock microbenchmark (December 31, 2026)
+
+- Freebuff comparison during the standard town test with `--perf.gpu_timing=true`: with Freebuff minimized, early town ran at 59.48 FPS, 16.69 ms frame time, 15.64 ms game GPU busy time, and 0.2% 33 ms frames. Later town with Freebuff still minimized ran at 58.12 FPS, 17.42 ms frame time, 17.20 ms GPU busy time (+10%), and 4.5% 33 ms frames. With Freebuff in its normal window, slow town ran at 55.43 FPS, 18.93 ms frame time, 18.73 ms GPU busy time, and 13.6% 33 ms frames. The slow state continued with Freebuff minimized, so the Freebuff window itself was not the root cause.
+- AMD ADL clock monitoring during slow town showed memory clock mostly at 909 MHz (with short 1.0-1.5 GHz excursions), core clock unchanged at about 2700 MHz (2695-2710 MHz), board power 95-103 W, graphics activity 100%, and memory activity 12-13%. The slow state came from the low memory clock, not from a core clock drop or memory bandwidth saturation.
+- GPU microbenchmark: pre-warming the D3D12 device and queue alone did not raise memory clock; it stayed at 909 MHz while the process waited. A continuous ALU compute dispatch of about 1.7 ms every 200 ms removed the FPS dip and kept town at 59.5 FPS with 13.5-14.4 ms GPU busy time. A 15 s compute burst started during the slow state raised memory clock from 909 to 2425 MHz, raised board power from about 100 to 118-123 W, lowered core clock from 2705 to about 2530-2570 MHz, and cut game GPU busy time from about 17.5 to 13.5 ms. Memory clock and the slow state returned within seconds after the burst.
+- A pre-warmed 512 MB memory-read probe showed the reduced memory throughput at low memory clock: throughput fell from about 553 GB/s at 2425 MHz to about 199 GB/s at 909 MHz. The first dispatch took 2.702 ms while memory clock was 909 MHz and ramping up; later dispatches took 0.971 ms median after memory clock reached 2425 MHz. Memory activity fell from 13% to 5%; core clock was about 2696 MHz before the probe and about 2550-2600 MHz at the full memory clock.
+- A lightweight trigger on a D3D12 compute queue (1 group x 1 iteration x 256 threads, 5 dispatches per second, 0.11 ms median submit wait) held memory clock at 2425 MHz for 98.7% of ADL samples. A full town run with this trigger averaged 59.49 FPS, 16.68 ms frame time, 13.55 ms GPU busy time, and 0.1% 33 ms frames; the 909 MHz slow state and FPS dip returned when it stopped. No system or GPU settings were changed.
+
+### 6.16 Per-zone GPU comparison at 909 MHz and 2425 MHz (December 31, 2026)
+
+- Follow-up to section 6.15: captured two 10.17 s windows in the same town run with Tracy 0.13.1 GPU zones. The slow window had memory clock at 909 MHz (70% of ADL samples at or below 930 MHz, 0% at 2425 MHz, 556 frames). The fast window had 2425 MHz for 100% of ADL samples (611 frames). Workload matched at about 8,220 draw calls and 116.9 texture loads per frame in both windows. Frame rate was 56.31 FPS (18.42 ms) in the slow window and 59.49 FPS (16.69 ms) in the fast window; core clock was 2707 vs 2555 MHz, board power 99 vs 118 W, and memory activity 12% vs 5%.
+- ReXGlue reports driver work zones, not game scene pass names such as shadow or opaque. These zones are the closest pass-level groups available without code changes. Values below are self time per game frame after nested zones are removed; `Draws` includes the remaining draw work.
+
+| Zone | 909 MHz (ms/frame) | 2425 MHz (ms/frame) | Added time (ms/frame) | Slowdown |
+| :--- | ---: | ---: | ---: | ---: |
+| Draws | 12.50 | 10.20 | +2.30 | 1.23x |
+| Shared memory upload | 3.54 | 2.62 | +0.92 | 1.35x |
+| Texture load | 0.770 | 0.405 | +0.365 | 1.90x |
+| Render target transfers | 0.664 | 0.387 | +0.277 | 1.72x |
+| Direct resolve | 0.211 | 0.126 | +0.085 | 1.68x |
+| EDRAM dump | 0.195 | 0.147 | +0.048 | 1.33x |
+| Resolve | 0.152 | 0.113 | +0.039 | 1.34x |
+| Gamma and FXAA | 0.019 | 0.008 | +0.010 | 2.34x |
+| **Total self time** | **18.09** | **14.03** | **+4.06** | **1.29x** |
+
+- Top zones by relative slowdown: Gamma and FXAA 2.34x, Texture load 1.90x, Render target transfers 1.72x, Direct resolve 1.68x, and Shared memory upload 1.35x. Gamma and FXAA costs little total time (+0.010 ms/frame). Texture load (+0.365 ms/frame), Render target transfers (+0.277 ms/frame), and Direct resolve (+0.085 ms/frame) are the larger memory-sensitive passes.
+- Top zones by added GPU time: Draws (+2.30 ms/frame), Shared memory upload (+0.92 ms/frame), Texture load (+0.365 ms/frame), and Render target transfers (+0.277 ms/frame). These four zones account for about 95% of the +4.06 ms/frame added time at 909 MHz.
+
+### 6.17 Shared memory upload and texture load optimization (December 31, 2026)
+
+- Follow-up to section 6.16: changed two defaults in the Xenos patch and tested each at 909 MHz and 2425 MHz with the compute trigger from section 6.15. All runs used the standard 180 s town schedule with `--perf.gpu_timing=true`, passed the town scene check, and had 0% 33 ms frames in the last 600 frames. Values below are means of the last 600 frames unless noted.
+- Shared memory upload: ReXGlue 0.16.1 defaults `gpu.xenos.clear_memory_page_state` to `true`. At frame end, `D3D12CommandProcessor` called `D3D12SharedMemory::SetSystemPageFlagsValidWithGPUDataWritten()`, which discarded the valid state of every CPU-uploaded shared memory page. The next frame uploaded those pages again even when the game had not changed them: about 27.6 MB in 1,739 ranges per frame. The patch changes the default to `false`, as in Xenia; the write watches still invalidate pages the CPU writes. The patch also changes `gpu.xenos.exact_write_invalidation` from `false` to `true`, so a CPU write invalidates only the pages it touches instead of a 64-page block. The old behaviors remain available with `--gpu.xenos.clear_memory_page_state=true` and `--gpu.xenos.exact_write_invalidation=false`.
+- With the frame-end reset off, uploads fell to 4.7-4.8 MB in 388-390 ranges per frame. GPU busy time fell from 17.76 ms to 11.34 ms at 909 MHz; with the trigger it was 7.89 ms at 2425 MHz, compared with 13.55 ms in section 6.15. With exact invalidation also on, uploads fell to 2.35-2.37 MB in 186-193 ranges and texture loads fell from 141-151 to 63-67 per frame. GPU busy time fell to 10.64-10.96 ms at 909 MHz and 7.17 ms at 2425 MHz. Write faults rose from 63-66 to about 571-573 per frame, but the top CPU thread delta was 6.5 s over 10 s, not higher than before.
+
+| Run | Settings | MCLK | Draws | Vertices | FPS | Frame (ms) | GPU busy (ms) | Upload (MB / ranges) | Textures/frame | 33 ms |
+| :--- | :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `gputime-20261230-225339` | before patch | 909 | 8,232 | 8,035,161 | 57.17 | 17.973 | 17.758 | 27.57 / 1,739 | 112 | 5.83% |
+| `nopagereset-20261231-104107` | reset off, exact off | 909 | 7,845 | 7,711,135 | 59.34 | 16.777 | 11.336 | 4.74 / 388 | 151 | 0.33% |
+| `exactinv2-20261231-105406` | reset off, exact on | 909 | 8,267 | 8,166,835 | 59.51 | 16.666 | 10.960 | 2.37 / 193 | 67 | 0% |
+| `sharedmemfinal-20261231-110121` | final default build | 909 | 8,257 | 8,099,558 | 59.55 | 16.666 | 10.639 | 2.37 / 192 | 67 | 0% |
+| `sharedmemopt-fast-20261231-105043` | reset off, exact off, trigger | 2425 | 8,291 | 8,152,239 | 59.51 | 16.666 | 7.894 | 4.83 / 390 | 141 | 0% |
+| `exactinv2-fast-20261231-105735` | reset off, exact on, trigger | 2425 | 8,271 | 8,083,467 | 59.53 | 16.665 | 7.174 | 2.35 / 186 | 63 | 0% |
+
+- In the trigger runs, ADL sampled 2425 MHz as the median memory clock over the last 60 s (90.5% and 90.2% of samples at 2 GHz or more). Trigger submit wait was 0.16-0.25 ms median. The two 909 MHz runs with the same Armadillo Station view had 8,232-8,267 draws; the 2425 MHz runs had 8,271-8,291 draws. Input timing put `nopagereset` at a slightly different view with fewer draws.
+- Screenshots reviewed from the before, clear-off, exact-on and final default runs showed normal Armadillo Station geometry, lighting, shadows, textures and HUD, with no missing models or textures. The final default `sharedmemfinal` run had empty `stderr.log`, no error/critical lines, and passed the town scene check.
+- Patch/build check: `patches/rexglue-sdk-0.16.1-rdr1-xenos-opt.patch` now changes 12 files under `src/gpu/xenos` (545 insertions, 50 deletions), SHA-256 `d2464bea9a1b4e8b7b4c6a396762095f25daa8936bacaecd54163e24f216d81d`, and applies cleanly to a clean ReXGlue v0.16.1 checkout. The RelWithDebInfo DLL built by `tools/build_xenos_patch.ps1` is SHA-256 `f2bf6f4223841ddb6fa9596c59ef51cd20ff7d07c99723344699c8ff676e8bd4` in the runtime folder.
+- The remaining texture-load traffic is about 73.8 MB per frame and is mostly textures marked outdated by GPU writes, so the next target in the order is render target transfers and direct resolve.
+
+### 6.18 Render target transfers and direct resolve optimization (December 31, 2026)
+
+- Follow-up to section 6.17: added direct host full resolve for converting resolves whose source render target format is `8_8_8_8`. The direct compute shader reads the host render target as a texture, converts linear UNORM16 gamma storage to PWL gamma bytes where needed, and writes the resolve destination directly to shared memory. This removes the separate EDRAM dump dispatch, the EDRAM buffer write and read, and its barrier. Diagnostic logging in RDR1 town showed five shader combinations in use: full 8bpp with 1x and 4x MSAA, full 16bpp with 4x MSAA, and full 32bpp with 2x and 4x MSAA. Only these five host shader variants are kept; unused 8bpp 2x, 16bpp 1x/2x and 32bpp 1x variants were removed, and 2x direct host resolve requires native 2x MSAA. The path falls back to the stock EDRAM path for depth, scaled, multi-rectangle, 2x emulation and unsupported cases. Both 909 MHz and 2425 MHz runs passed the town scene check, had empty stderr logs, and showed normal Armadillo Station rendering in screenshots.
+- Controlled check at 909 MHz (`rt-blk909-20261231-131252`, 160 s): direct full resolve was enabled on alternating 64-frame blocks in one run, with 80 complete town blocks and matched draw counts (8,254.8 vs 8,254.3 per frame). Blocks with direct full resolve had 10.7399 ms GPU busy time against 10.7920 ms with it off, a saving of 0.0522 ms per frame (standard error 0.0125 ms across 40 adjacent block pairs). CPU samples were 206-214% of one core in the other test runs, so this change did not add CPU cost.
+- Final standard 180 s town runs with the clean build:
+
+| Run | MCLK | Draws | FPS | Frame (ms) | GPU busy (ms) | Process CPU (% of one core) | CPU on 8 threads |
+| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `rt-simp909-20261231-141450` | 909 | 8,785.9 | 59.54 | 16.667 | 10.894 | 210.0 | 26.3% |
+| `rt-simp2425-20261231-141756` | 2425 | 8,280.7 | 59.52 | 16.666 | 7.161 | 208.7 | 26.1% |
+
+- These runs use the simplified build with the five kept host shader variants and the dedicated direct host full resolve path. The 909 MHz run measured 10.894 ms GPU busy time against the earlier same-view `rtprof-909base` baseline of 11.154 ms (draw counts 8,785.9 and 8,791.9), and earlier same-view pre-change runs were 10.639-10.960 ms, so the within-run block check above gives the controlled effect. At 2425 MHz the final run measured 7.161 ms against `rtprof-base3` 7.358 ms and the same-view pre-change `exactinv2-fast` 7.174 ms, so the change does not hurt the high memory clock case.
+- CPU samples in the final runs used about 209-210% of one core, or about 26% of this 8-thread test PC. On 12-thread CPUs this is about 17-18% total CPU usage. The change does not increase CPU usage, so it stays in line with the roughly 20% CPU target reported by testers with different specifications.
+- Patch/build check: `patches/rexglue-sdk-0.16.1-rdr1-xenos-opt.patch` now changes 22 files under `src/gpu/xenos` (916 insertions, 56 deletions), including 5 new host-shader wrapper files, SHA-256 `58e958a173e949ec73629bda5cb287584121fdf0d36eb5dd0f050805b6057c14`, and applies cleanly to a clean ReXGlue v0.16.1 checkout. The RelWithDebInfo DLL built by `tools/build_xenos_patch.ps1` is SHA-256 `20d8e8d7d3940ccbb5a44988421d0438788fd683138d09310f74882ae471d927` in the runtime folder.
+
 ## Decision
 
 The boot test now runs on Title Update 9 (`0.0.9.1`) with the verified TU9 executable hash `1A284CDE0A9F0CF8`. TU9 menu, intro, and town gameplay pass, and the earlier base-run D3D12 `DEVICE_HUNG` hang did not reproduce after closing the town pause menu under TU9 or in the repeat base run.
