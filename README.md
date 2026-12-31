@@ -18,6 +18,17 @@ The package includes CMake, Clang, Ninja, the ReXGlue SDK, the needed C++ and Wi
 
 If you prefer to build from source, see [Build from source](#build-from-source) below.
 
+## Release or RelWithDebInfo?
+
+Both choices build the same source code, optimizations, 60 FPS hook, and Xenos fixes. They differ in debug information and ReXGlue performance counters.
+
+- **Release** is for normal use and play. It is the default choice in the release GUI and `tools\play.ps1`. It writes smaller files without debug information. ReXGlue leaves out performance counters in this build, so `--perf.counters_csv` and `--perf.exit_after_seconds` do not work.
+- **RelWithDebInfo** is for performance tests and troubleshooting. It is an optimized build that keeps debug information, which helps debugging tools show function names and source lines. ReXGlue keeps its performance counters, so `--perf.counters_csv` and `--perf.exit_after_seconds` work. The output files are larger. The town performance test uses this build by default.
+
+When you apply the optional Xenos patch, use the matching module name: `rexgpu-xenos-d3d12.dll` for Release and `rexgpu-xenos-d3d12rd.dll` for RelWithDebInfo.
+
+The repository also has a Debug build option for development. It runs slower and needs the Visual Studio setup. The release GUI does not offer it.
+
 ## Game files are not included
 
 This repository contains source code, project files, and documentation only. It does not include the disc dump, extracted game files, title updates, generated C++, build output, or logs. You must supply your own legally obtained Xbox 360 disc (PAL/World region) and title update (TU9 version 2AAB34E2).
@@ -73,7 +84,7 @@ Run the GUI after the tool setup:
 python tools\recomp_gui.py
 ```
 
-Select your extracted game folder (with `default.xex`) or your Xbox 360 game ISO. For Title Update 9, select a `default.xexp` file or the raw `tu00000001_00000000` package. Leave the title update field empty to use `default.xexp` from a game folder or to compile without a title update. Then click **Test compilation**.
+Select your extracted game folder (with `default.xex`) or your Xbox 360 game ISO. For Title Update 9, select a `default.xexp` file or the raw `tu00000001_00000000` package. Leave the title update field empty to use `default.xexp` from a game folder or to compile without a title update. Pick Release or RelWithDebInfo (see [Release or RelWithDebInfo?](#release-or-relwithdebinfo)), then click **Test compilation**.
 
 The GUI reads `default.xex` from the ISO and `default.xexp` from the raw package. It runs codegen and the CMake build in a separate work folder (`boot-test\logs\gui-build` by default), shows the log, and reports the result. It does not change `boot-test\assets` or the selected game and update files.
 

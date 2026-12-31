@@ -90,6 +90,18 @@ How to use
 5. Pick "Release" (default) or "RelWithDebInfo", then click "Test compilation".
    The window shows the full codegen and build log.
 
+Release or RelWithDebInfo?
+--------------------------
+Both choices build the same source code, optimizations, and 60 FPS hook.
+
+- Release is for normal use and play. It writes smaller files without debug
+  information. ReXGlue leaves out performance counters in this build, so the
+  performance CSV and automatic exit options do not work. This is the default.
+- RelWithDebInfo is for performance tests and troubleshooting. It keeps debug
+  information for debugging tools and keeps the ReXGlue performance counters,
+  so the performance CSV and automatic exit options work. The output files are
+  larger.
+
 The compiled executable is written to:
   work\\out\\build\\win-amd64\\Release\\RedemptionRecomp.exe
   work\\out\\build\\win-amd64\\RelWithDebInfo\\RedemptionRecomp.exe
