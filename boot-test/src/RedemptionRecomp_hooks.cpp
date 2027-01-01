@@ -4,6 +4,7 @@
 #include <rex/ppc/midasm.h>
 
 #include "generated/default/RedemptionRecomp_funcs.h"
+#include "mod_natives.h"
 
 #ifdef _WIN32
 #ifndef NOMINMAX
@@ -21,6 +22,7 @@
 REX_EXTERN(__imp__xstart);
 REX_HOOK_RAW(xstart) {
   REXLOG_INFO("RedemptionRecomp: xstart hook entered");
+  mod_natives::SetGuestBase(base);
   __imp__xstart(ctx, base);
 }
 
@@ -28,12 +30,22 @@ REX_HOOK_RAW(xstart) {
 // 30 FPS mode. Its 60 FPS mode uses `li r11,1` (the same change as the
 // community Unlock FPS patch, byte 0x82C1F5BF). Set r11 to 1 after the
 // instruction so the game runs at 60 FPS with its normal time step.
-REX_MIDASM_HOOK(SetSwapTarget60, (PPCRegister& r11)) {
+// The same per-present hook pumps queued mod menu actions on the guest thread.
+REX_MIDASM_HOOK(SetSwapTarget60, (PPCContext& ctx, PPCRegister& r11)) {
   if (r11.u32 == 2) {
     r11.u64 = 1;
   }
+  mod_natives::PumpGuestActions(ctx);
 }
-REX_MIDASM_AT(SetSwapTarget60, 0x82C1F5BC, after, r11);
+REX_MIDASM_AT(SetSwapTarget60, 0x82C1F5BC, after, ctx, r11);
+
+// Capture the main script stat arrays from SAVE_MANAGER_REGISTER_STATS
+// (0x82425820): arg0 is &Global_34581[0], the float stat array where stat 0 is
+// the player's money, and arg1 is &Global_35278[0], the stat metadata array.
+REX_MIDASM_HOOK(CaptureStatArrays, (PPCRegister& r3)) {
+  mod_natives::CaptureStatsFromNativeContext(r3.u32);
+}
+REX_MIDASM_AT(CaptureStatArrays, 0x82425820, before, r3);
 
 // Wait loops such as sub_82C24CD0 poll by calling sub_82C1B988, which returns
 // nonzero while the target is not reached. Sleep briefly between polls instead

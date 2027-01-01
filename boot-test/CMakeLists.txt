@@ -16,7 +16,11 @@ endif ()
 rexglue_project(RedemptionRecomp OUTPUT_DIR generated/default)
 
 # Host sources. src/main.cpp stays on the executable.
-set(REDEMPTIONRECOMP_HOST_SOURCES src/RedemptionRecomp_hooks.cpp)
+set(REDEMPTIONRECOMP_HOST_SOURCES
+  src/RedemptionRecomp_hooks.cpp
+  src/mod_natives.cpp
+  src/mod_menu.cpp
+)
 
 # OBJECT and never STATIC, an archive drops the REX_EXPORT symbols.
 add_library(RedemptionRecomp_common OBJECT ${REDEMPTIONRECOMP_HOST_SOURCES})
