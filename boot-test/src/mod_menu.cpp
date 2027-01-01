@@ -1,7 +1,8 @@
 // RedemptionRecomp - Mod menu overlay.
 //
-// The menu draws categories for money, stats, weapons and horses. Actions are
-// queued to the guest thread and run through the RDR1 native bridge.
+// The menu draws categories for money, stats, weapons, horses, textures and
+// system information. Actions are queued to the guest thread and run through
+// the RDR1 native bridge.
 
 #include "mod_menu.h"
 
@@ -11,16 +12,25 @@
 
 #include <rex/logging/log_category.h>
 #include <rex/result.h>
+#include <rex/settings_registry.h>
 #include <rex/ui/dialog.h>
 #include <rex/ui/ui_system.h>
 
 #include <cstdio>
+#include <filesystem>
 #include <iterator>
 #include <memory>
 #include <mutex>
 #include <string>
 #include <utility>
 #include <vector>
+
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
 
 namespace {
 
@@ -79,6 +89,19 @@ struct MenuState {
 MenuState& State() {
   static MenuState state;
   return state;
+}
+
+// The graphics module resolves a relative HD textures folder against the executable folder.
+std::filesystem::path GetExecutableDirectory() {
+#ifdef _WIN32
+  wchar_t module_path[MAX_PATH];
+  const DWORD length = GetModuleFileNameW(nullptr, module_path, MAX_PATH);
+  if (length > 0 && length < MAX_PATH) {
+    return std::filesystem::path(module_path).parent_path();
+  }
+#endif
+  std::error_code ec;
+  return std::filesystem::current_path(ec);
 }
 
 struct Snapshot {
@@ -485,6 +508,9 @@ class ModMenuOverlay final : public rex::ui::DialogBase {
       case 3:
         DrawHorses();
         break;
+      case 4:
+        DrawTextures();
+        break;
       default:
         DrawSystem();
         break;
@@ -509,9 +535,9 @@ class ModMenuOverlay final : public rex::ui::DialogBase {
   void OnShow() override { QueueRefresh(); }
 
  private:
-  static constexpr int kCategoryCount = 5;
+  static constexpr int kCategoryCount = 6;
   static constexpr const char* kCategories[kCategoryCount] = {
-      "Money", "Stats", "Weapons", "Horses", "System"};
+      "Money", "Stats", "Weapons", "Horses", "Textures", "System"};
 
   void DrawMoney() {
     ImGui::TextUnformatted("Money");
@@ -660,6 +686,76 @@ class ModMenuOverlay final : public rex::ui::DialogBase {
         "Heal uses the player's most recent, owned or mounted horse. Spawn uses "
         "CREATE_ACTOR_IN_LAYOUT near the player and assigns the new horse to "
         "the player.");
+  }
+
+  void DrawTextures() {
+    ImGui::TextUnformatted("Textures");
+    ImGui::Separator();
+    rex::ISettingsRegistry& registry = REX_SETTINGS();
+    if (!registry.Find("gpu.xenos.hd_textures")) {
+      ImGui::TextWrapped(
+          "The HD textures setting is not ready yet. Reopen this menu after the "
+          "graphics module has started.");
+      return;
+    }
+    auto toggle = [&registry](const char* name, const char* label, const char* on_message,
+                              const char* off_message, const char* error_prefix) {
+      const auto setting = registry.Find(name);
+      if (!setting) {
+        return false;
+      }
+      bool enabled = (*setting)->GetText() == "true";
+      if (ImGui::Checkbox(label, &enabled)) {
+        if (auto status = registry.SetText(name, enabled ? "true" : "false"); !status) {
+          SetStatus(std::string(error_prefix) + status.error().message);
+        } else {
+          SetStatus(enabled ? on_message : off_message);
+        }
+      }
+      return (*setting)->GetText() == "true";
+    };
+    auto show_folder = [](const char* path_label, const char* status_label,
+                          const std::string& setting_path) {
+      std::filesystem::path dir = setting_path;
+      if (dir.is_relative()) {
+        dir = GetExecutableDirectory() / dir;
+      }
+      std::error_code ec;
+      const bool exists = std::filesystem::is_directory(dir, ec);
+      ImGui::TextWrapped("%s: %s", path_label, dir.string().c_str());
+      ImGui::Text("%s: %s", status_label, exists ? "found" : "not found");
+    };
+    auto setting_text = [&registry](const char* name, const char* fallback) {
+      const auto setting = registry.Find(name);
+      return std::string(setting ? (*setting)->GetText() : fallback);
+    };
+
+    const bool hd_enabled =
+        toggle("gpu.xenos.hd_textures", "HD textures (optional)",
+               "HD textures on for textures loaded from now on", "HD textures off",
+               "Could not change HD textures: ");
+    ImGui::Text("HD textures: %s", hd_enabled ? "On" : "Off (default)");
+    show_folder("Folder", "HD texture folder",
+                setting_text("gpu.xenos.hd_textures_path", "textures/hd"));
+
+    if (registry.Find("gpu.xenos.hd_textures_dump")) {
+      const bool dump_enabled =
+          toggle("gpu.xenos.hd_textures_dump", "Dump title textures (optional)",
+                 "Texture dump on for textures loaded from now on", "Texture dump off",
+                 "Could not change texture dump: ");
+      ImGui::Text("Texture dump: %s", dump_enabled ? "On" : "Off (default)");
+      show_folder("Dump folder", "Texture dump folder",
+                  setting_text("gpu.xenos.hd_textures_dump_path", "textures/dump"));
+    }
+
+    ImGui::Spacing();
+    ImGui::TextWrapped(
+        "HD textures and texture dump are optional and off by default. The game runs normally "
+        "without them. With HD textures on, an HD .dds file replaces a texture only when it "
+        "matches. To find texture hashes and the original images, turn on Texture dump and "
+        "restart: the game writes <hash>.dds files to the dump folder. Changes apply to "
+        "textures loaded after the toggle. You can also use --gpu.xenos.hd_textures=true or "
+        "the F4 settings overlay.");
   }
 
   void DrawSystem() {

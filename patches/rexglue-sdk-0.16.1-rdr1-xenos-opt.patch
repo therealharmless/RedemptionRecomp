@@ -92,7 +92,7 @@ index b99a0ef..d4243c9 100644
  class XenosSettings;
  class Shader;
 diff --git a/src/gpu/xenos/d3d12/command_processor.cpp b/src/gpu/xenos/d3d12/command_processor.cpp
-index bbc7f56..d51f771 100644
+index bbc7f56..935c220 100644
 --- a/src/gpu/xenos/d3d12/command_processor.cpp
 +++ b/src/gpu/xenos/d3d12/command_processor.cpp
 @@ -1659,7 +1659,15 @@ void D3D12CommandProcessor::ShutdownContext() {
@@ -180,7 +180,17 @@ index bbc7f56..d51f771 100644
    CommandProcessor::WriteRegistersFromMem(start_index, base, num_registers);
  }
  
-@@ -2251,6 +2281,7 @@ bool D3D12CommandProcessor::IssueDraw(xenos::PrimitiveType primitive_type,
+@@ -2139,6 +2169,9 @@ void D3D12CommandProcessor::IssueSwap([[maybe_unused]] u32 frontbuffer_ptr, u32
+ 
+   // End the frame even without presenting, to prevent leaking per frame resources.
+   EndSubmission(true);
++
++  // Optional HD texture dump; uses its own short submission with the GPU idle.
++  texture_cache_->FlushHdTextureDumps();
+ }
+ 
+ void D3D12CommandProcessor::OnPrimaryBufferEnd() {
+@@ -2251,6 +2284,7 @@ bool D3D12CommandProcessor::IssueDraw(xenos::PrimitiveType primitive_type,
      // Dual-source blending allows RT0 alone, not the targets kept bound from earlier draws.
      render_target_cache_->UnbindRenderTargetsAfterRT0();
    }
@@ -188,7 +198,7 @@ index bbc7f56..d51f771 100644
    if (!render_target_cache_->Update(is_rasterization_done, normalized_depth_control,
                                      normalized_color_mask, *vertex_shader, pixel_shader)) {
      return false;
-@@ -3414,6 +3445,19 @@ void D3D12CommandProcessor::UpdateFixedFunctionState(
+@@ -3414,6 +3448,19 @@ void D3D12CommandProcessor::UpdateFixedFunctionState(
      bool primitive_polygonal, xenos::reg::RB_DEPTHCONTROL normalized_depth_control,
      u32 normalized_color_mask, u32 bound_depth_and_color_render_target_bits,
      bool pixel_shader_writes_depth) {
@@ -208,7 +218,7 @@ index bbc7f56..d51f771 100644
    D3D12_VIEWPORT viewport;
    viewport.TopLeftX = static_cast<f32>(viewport_info.xy_offset[0]);
    viewport.TopLeftY = static_cast<f32>(viewport_info.xy_offset[1]);
-@@ -3499,6 +3543,15 @@ void D3D12CommandProcessor::UpdateFixedFunctionState(
+@@ -3499,6 +3546,15 @@ void D3D12CommandProcessor::UpdateFixedFunctionState(
        }
      }
    }
@@ -224,7 +234,7 @@ index bbc7f56..d51f771 100644
  }
  
  void D3D12CommandProcessor::UpdateSystemConstantValues(
-@@ -3506,6 +3559,22 @@ void D3D12CommandProcessor::UpdateSystemConstantValues(
+@@ -3506,6 +3562,22 @@ void D3D12CommandProcessor::UpdateSystemConstantValues(
      xenos::Endian index_endian, const draw_state::HostViewport& viewport_info,
      u32 used_texture_mask, xenos::reg::RB_DEPTHCONTROL normalized_depth_control,
      u32 normalized_color_mask) {
@@ -247,7 +257,7 @@ index bbc7f56..d51f771 100644
    const xenos::RegisterFile& regs = *register_file_;
    auto pa_cl_clip_cntl = regs.Get<xenos::reg::PA_CL_CLIP_CNTL>();
    auto pa_cl_vte_cntl = regs.Get<xenos::reg::PA_CL_VTE_CNTL>();
-@@ -3880,6 +3949,17 @@ void D3D12CommandProcessor::UpdateSystemConstantValues(
+@@ -3880,6 +3952,17 @@ void D3D12CommandProcessor::UpdateSystemConstantValues(
    }
  
    cbuffer_binding_system_.up_to_date &= !dirty;
@@ -265,7 +275,7 @@ index bbc7f56..d51f771 100644
  }
  
  bool D3D12CommandProcessor::UpdateBindings(const D3D12Shader* vertex_shader,
-@@ -4093,19 +4173,38 @@ bool D3D12CommandProcessor::UpdateBindings(const D3D12Shader* vertex_shader,
+@@ -4093,19 +4176,38 @@ bool D3D12CommandProcessor::UpdateBindings(const D3D12Shader* vertex_shader,
  
    REX_ASSERT(sampler_count_vertex + sampler_count_pixel <= kSamplerHeapSize);
  
@@ -312,7 +322,7 @@ index bbc7f56..d51f771 100644
        cbuffer_binding_descriptor_indices_pixel_.up_to_date = false;
      }
  
-@@ -4145,6 +4244,8 @@ bool D3D12CommandProcessor::UpdateBindings(const D3D12Shader* vertex_shader,
+@@ -4145,6 +4247,8 @@ bool D3D12CommandProcessor::UpdateBindings(const D3D12Shader* vertex_shader,
            sampler_bindless_heap_allocated_ = 0;
            // The heap only holds texture cache samplers, so invalidate all of them.
            texture_cache_bindless_sampler_map_.clear();
@@ -321,7 +331,7 @@ index bbc7f56..d51f771 100644
            deferred_command_list_.SetDescriptorHeaps(view_bindless_heap_,
                                                      sampler_bindless_heap_current_);
            current_graphics_root_up_to_date_ &= ~(1u << kRootParameterBindlessSamplerHeap);
-@@ -4153,8 +4254,14 @@ bool D3D12CommandProcessor::UpdateBindings(const D3D12Shader* vertex_shader,
+@@ -4153,8 +4257,14 @@ bool D3D12CommandProcessor::UpdateBindings(const D3D12Shader* vertex_shader,
          if (sampler_count_vertex && !cbuffer_binding_descriptor_indices_vertex_.up_to_date) {
            current_sampler_bindless_indices_vertex_.resize(
                std::max(current_sampler_bindless_indices_vertex_.size(), sampler_count_vertex));
@@ -336,7 +346,7 @@ index bbc7f56..d51f771 100644
              u32 sampler_index;
              auto it = texture_cache_bindless_sampler_map_.find(sampler_parameters.value);
              if (it != texture_cache_bindless_sampler_map_.end()) {
-@@ -4171,6 +4278,7 @@ bool D3D12CommandProcessor::UpdateBindings(const D3D12Shader* vertex_shader,
+@@ -4171,6 +4281,7 @@ bool D3D12CommandProcessor::UpdateBindings(const D3D12Shader* vertex_shader,
                texture_cache_bindless_sampler_map_.emplace(sampler_parameters.value, sampler_index);
              }
              current_sampler_bindless_indices_vertex_[j] = sampler_index;
@@ -344,7 +354,7 @@ index bbc7f56..d51f771 100644
            }
          }
          if (samplers_overflowed) {
-@@ -4179,8 +4287,14 @@ bool D3D12CommandProcessor::UpdateBindings(const D3D12Shader* vertex_shader,
+@@ -4179,8 +4290,14 @@ bool D3D12CommandProcessor::UpdateBindings(const D3D12Shader* vertex_shader,
          if (sampler_count_pixel && !cbuffer_binding_descriptor_indices_pixel_.up_to_date) {
            current_sampler_bindless_indices_pixel_.resize(
                std::max(current_sampler_bindless_indices_pixel_.size(), sampler_count_pixel));
@@ -359,7 +369,7 @@ index bbc7f56..d51f771 100644
              u32 sampler_index;
              auto it = texture_cache_bindless_sampler_map_.find(sampler_parameters.value);
              if (it != texture_cache_bindless_sampler_map_.end()) {
-@@ -4197,6 +4311,7 @@ bool D3D12CommandProcessor::UpdateBindings(const D3D12Shader* vertex_shader,
+@@ -4197,6 +4314,7 @@ bool D3D12CommandProcessor::UpdateBindings(const D3D12Shader* vertex_shader,
                texture_cache_bindless_sampler_map_.emplace(sampler_parameters.value, sampler_index);
              }
              current_sampler_bindless_indices_pixel_[j] = sampler_index;
@@ -367,7 +377,7 @@ index bbc7f56..d51f771 100644
            }
          }
          if (!samplers_overflowed) {
-@@ -4227,6 +4342,7 @@ bool D3D12CommandProcessor::UpdateBindings(const D3D12Shader* vertex_shader,
+@@ -4227,6 +4345,7 @@ bool D3D12CommandProcessor::UpdateBindings(const D3D12Shader* vertex_shader,
              std::max(current_texture_srv_keys_vertex_.size(), texture_count_vertex));
          texture_cache_->WriteActiveTextureSRVKeys(current_texture_srv_keys_vertex_.data(),
                                                    textures_vertex.data(), texture_count_vertex);
@@ -375,7 +385,7 @@ index bbc7f56..d51f771 100644
        }
        for (size_t i = 0; i < sampler_count_vertex; ++i) {
          descriptor_indices[samplers_vertex[i].bindless_descriptor_index] =
-@@ -4257,6 +4373,7 @@ bool D3D12CommandProcessor::UpdateBindings(const D3D12Shader* vertex_shader,
+@@ -4257,6 +4376,7 @@ bool D3D12CommandProcessor::UpdateBindings(const D3D12Shader* vertex_shader,
              std::max(current_texture_srv_keys_pixel_.size(), texture_count_pixel));
          texture_cache_->WriteActiveTextureSRVKeys(current_texture_srv_keys_pixel_.data(),
                                                    textures_pixel->data(), texture_count_pixel);
@@ -383,7 +393,7 @@ index bbc7f56..d51f771 100644
        }
        for (size_t i = 0; i < sampler_count_pixel; ++i) {
          descriptor_indices[(*samplers_pixel)[i].bindless_descriptor_index] =
-@@ -4378,6 +4495,7 @@ bool D3D12CommandProcessor::UpdateBindings(const D3D12Shader* vertex_shader,
+@@ -4378,6 +4498,7 @@ bool D3D12CommandProcessor::UpdateBindings(const D3D12Shader* vertex_shader,
            std::max(current_texture_srv_keys_vertex_.size(), texture_count_vertex));
        texture_cache_->WriteActiveTextureSRVKeys(current_texture_srv_keys_vertex_.data(),
                                                  textures_vertex.data(), texture_count_vertex);
@@ -391,7 +401,7 @@ index bbc7f56..d51f771 100644
        bindful_textures_written_vertex_ = true;
        current_graphics_root_up_to_date_ &=
            ~(1u << current_graphics_root_bindful_extras_.textures_vertex);
-@@ -4396,6 +4514,7 @@ bool D3D12CommandProcessor::UpdateBindings(const D3D12Shader* vertex_shader,
+@@ -4396,6 +4517,7 @@ bool D3D12CommandProcessor::UpdateBindings(const D3D12Shader* vertex_shader,
            std::max(current_texture_srv_keys_pixel_.size(), texture_count_pixel));
        texture_cache_->WriteActiveTextureSRVKeys(current_texture_srv_keys_pixel_.data(),
                                                  textures_pixel->data(), texture_count_pixel);
@@ -400,7 +410,7 @@ index bbc7f56..d51f771 100644
        current_graphics_root_up_to_date_ &=
            ~(1u << current_graphics_root_bindful_extras_.textures_pixel);
 diff --git a/src/gpu/xenos/d3d12/command_processor.h b/src/gpu/xenos/d3d12/command_processor.h
-index 621e772..3e69d30 100644
+index 621e772..b483434 100644
 --- a/src/gpu/xenos/d3d12/command_processor.h
 +++ b/src/gpu/xenos/d3d12/command_processor.h
 @@ -65,6 +65,9 @@ class D3D12CommandProcessor : public CommandProcessor {
@@ -413,7 +423,37 @@ index 621e772..3e69d30 100644
    gpu::d3d12::D3D12Provider& GetD3D12Provider() const {
      return *static_cast<gpu::d3d12::D3D12Provider*>(graphics_system_->GetProvider());
    }
-@@ -679,6 +682,31 @@ class D3D12CommandProcessor : public CommandProcessor {
+@@ -250,6 +253,18 @@ class D3D12CommandProcessor : public CommandProcessor {
+                  bool major_mode_explicit) override;
+   bool IssueCopy() override;
+ 
++ public:
++  /**
++   * Begins a submission for internal work that carries no guest command, such as HD texture
++   * dumps. Close it with AwaitAllQueueOperationsCompletion or EndSubmission.
++   */
++  bool BeginAuxiliarySubmission() { return BeginSubmission(false); }
++  /** Waits for all queue operations of the current submission and closes it. */
++  bool AwaitAllQueueOperationsCompletion() {
++    CheckSubmissionFence(submission_current_);
++    return submission_completed_ + 1 >= submission_current_;
++  }
++
+  private:
+   static constexpr u32 kQueueFrames = 3;
+ 
+@@ -352,10 +367,6 @@ class D3D12CommandProcessor : public CommandProcessor {
+    * pipeline creation requests must complete before submitting.
+    */
+   bool CanEndSubmissionImmediately() const;
+-  bool AwaitAllQueueOperationsCompletion() {
+-    CheckSubmissionFence(submission_current_);
+-    return submission_completed_ + 1 >= submission_current_;
+-  }
+   void LogDeviceRemovalDiagnostics(ID3D12Device* device, HRESULT reason);
+ 
+   void UpdateDebugMarkersEnabled();
+@@ -679,6 +690,31 @@ class D3D12CommandProcessor : public CommandProcessor {
    u32 current_graphics_root_up_to_date_;
  
    DXBCShaderTranslator::SystemConstants system_constants_;
@@ -445,7 +485,7 @@ index 621e772..3e69d30 100644
  
    /** Float constant usage masks of the last draw call. */
    u64 current_float_constant_map_vertex_[4];
-@@ -727,10 +755,15 @@ class D3D12CommandProcessor : public CommandProcessor {
+@@ -727,10 +763,15 @@ class D3D12CommandProcessor : public CommandProcessor {
     */
    std::vector<D3D12TextureCache::TextureSRVKey> current_texture_srv_keys_vertex_;
    std::vector<D3D12TextureCache::TextureSRVKey> current_texture_srv_keys_pixel_;
@@ -883,10 +923,325 @@ index d21b722..37f7c69 100644
    ID3D12RootSignature* direct_resolve_root_signature_depth_ = nullptr;
  
 diff --git a/src/gpu/xenos/d3d12/texture_cache.cpp b/src/gpu/xenos/d3d12/texture_cache.cpp
-index 52c41c4..b21acb1 100644
+index 52c41c4..d482db8 100644
 --- a/src/gpu/xenos/d3d12/texture_cache.cpp
 +++ b/src/gpu/xenos/d3d12/texture_cache.cpp
-@@ -569,6 +569,18 @@ D3D12TextureCache::SamplerParameters D3D12TextureCache::GetSamplerParameters(
+@@ -13,8 +13,12 @@
+ #include <array>
+ #include <cfloat>
+ #include <cstddef>
++#include <cstdio>
+ #include <cstring>
++#include <filesystem>
++#include <fstream>
+ #include <memory>
++#include <string>
+ #include <utility>
+ 
+ #include <rex/assert.h>
+@@ -35,6 +39,269 @@
+ 
+ namespace rex::gpu::d3d12 {
+ 
++namespace {
++
++// HD texture replacement (gpu.xenos.hd_textures).
++//
++// A replacement file is a .dds named with the 16 hex digit content hash of the title texture, in
++// the hd_textures_path folder. Its DXGI format must match the format the title texture is sampled
++// with (R8G8B8A8_UNORM, BC1_UNORM, BC2_UNORM or BC3_UNORM), and it must be larger than the title
++// texture in at least one axis. The upload uses the standard Direct3D 12 placed footprint layout,
++// the same layout the texture load shaders write.
++
++constexpr u32 kDdsMagic = 0x20534444;  // "DDS "
++constexpr u32 kDdsHeaderSize = 124;
++constexpr u32 kDdsFourCCDx10 = 0x30315844;  // "DX10"
++constexpr u32 kDdsFourCCDxt1 = 0x31545844;  // "DXT1"
++constexpr u32 kDdsFourCCDxt3 = 0x33545844;  // "DXT3"
++constexpr u32 kDdsFourCCDxt5 = 0x35545844;  // "DXT5"
++constexpr u32 kDdsPixelFormatFourCC = 0x4;
++constexpr u32 kDdsPixelFormatRgb = 0x40;
++constexpr u32 kDdsResourceDimensionTexture2D = 3;
++constexpr u32 kHdMaxDimension = 16384;
++constexpr u64 kHdMaxFileSize = UINT64_C(256) << 20;
++constexpr u32 kHdUploadBufferPoolPageSize = 64u << 20;
++
++struct HdDdsInfo {
++  u32 width = 0;
++  u32 height = 0;
++  u32 mip_levels = 1;
++  DXGI_FORMAT format = DXGI_FORMAT_UNKNOWN;
++  // Offset of mip 0 data in the file.
++  u32 data_offset = 0;
++};
++
++u32 ReadU32LE(const u8* data) {
++  u32 value;
++  std::memcpy(&value, data, sizeof(value));
++  return value;
++}
++
++bool IsHdSupportedFormat(DXGI_FORMAT format) {
++  switch (format) {
++    case DXGI_FORMAT_R8G8B8A8_UNORM:
++    case DXGI_FORMAT_BC1_UNORM:
++    case DXGI_FORMAT_BC2_UNORM:
++    case DXGI_FORMAT_BC3_UNORM:
++      return true;
++    default:
++      return false;
++  }
++}
++
++/** Bytes per block of a block compressed replacement format, or 0 for uncompressed RGBA8. */
++u32 HdFormatBlockBytes(DXGI_FORMAT format) {
++  switch (format) {
++    case DXGI_FORMAT_BC1_UNORM:
++      return 8;
++    case DXGI_FORMAT_BC2_UNORM:
++    case DXGI_FORMAT_BC3_UNORM:
++      return 16;
++    default:
++      return 0;
++  }
++}
++
++/** Row pitch in bytes of one mip level in a tightly packed DDS file. */
++u32 HdMipRowBytes(DXGI_FORMAT format, u32 width) {
++  const u32 block_bytes = HdFormatBlockBytes(format);
++  return block_bytes != 0 ? std::max(1u, (width + 3) >> 2) * block_bytes : width * 4;
++}
++
++/** Rows (block rows for block compressed formats) of one mip level in a DDS file. */
++u32 HdMipRows(DXGI_FORMAT format, u32 height) {
++  return HdFormatBlockBytes(format) != 0 ? std::max(1u, (height + 3) >> 2) : height;
++}
++
++/** Bytes one mip level takes in the HD upload buffer, with the Direct3D 12 alignments. */
++u32 HdMipUploadSize(DXGI_FORMAT format, u32 width, u32 height) {
++  const u32 row_pitch = rex::RoundUpPow2(HdMipRowBytes(format, width),
++                                         static_cast<u32>(D3D12_TEXTURE_DATA_PITCH_ALIGNMENT));
++  return rex::RoundUpPow2(row_pitch * HdMipRows(format, height),
++                          static_cast<u32>(D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT));
++}
++
++/** Replacement and dump file name of a texture hash. */
++std::string HdTextureFileName(u64 hash) {
++  char file_name[32];
++  std::snprintf(file_name, sizeof(file_name), "%016llx.dds",
++                static_cast<unsigned long long>(hash));
++  return file_name;
++}
++
++/** Resolves a setting path relative to the executable's folder, where the graphics module is. */
++std::filesystem::path ResolveExeRelativePath(const std::string& setting_path) {
++  std::filesystem::path path = setting_path;
++  if (path.is_relative()) {
++    wchar_t module_path[MAX_PATH];
++    const DWORD module_path_length = GetModuleFileNameW(nullptr, module_path, MAX_PATH);
++    if (module_path_length > 0 && module_path_length < MAX_PATH) {
++      path = std::filesystem::path(module_path).parent_path() / path;
++    }
++  }
++  return path;
++}
++
++bool ParseHdDds(const std::vector<u8>& file, HdDdsInfo& info_out) {
++  if (file.size() < 4 + kDdsHeaderSize) {
++    return false;
++  }
++  const u8* data = file.data();
++  if (ReadU32LE(data) != kDdsMagic || ReadU32LE(data + 4) != kDdsHeaderSize) {
++    return false;
++  }
++  const u32 height = ReadU32LE(data + 12);
++  const u32 width = ReadU32LE(data + 16);
++  if (width == 0 || height == 0 || width > kHdMaxDimension || height > kHdMaxDimension ||
++      (width & (width - 1)) != 0 || (height & (height - 1)) != 0) {
++    return false;
++  }
++  u32 mip_levels = ReadU32LE(data + 28);
++  if (mip_levels == 0) {
++    mip_levels = 1;
++  }
++  u32 max_mip_levels = 1;
++  for (u32 size = std::max(width, height); size > 1; size >>= 1) {
++    ++max_mip_levels;
++  }
++  mip_levels = std::min(mip_levels, max_mip_levels);
++
++  const u32 pixel_format_flags = ReadU32LE(data + 80);
++  const u32 fourcc = ReadU32LE(data + 84);
++  u32 data_offset = 4 + kDdsHeaderSize;
++  DXGI_FORMAT format = DXGI_FORMAT_UNKNOWN;
++  if (pixel_format_flags & kDdsPixelFormatFourCC) {
++    if (fourcc == kDdsFourCCDxt1) {
++      format = DXGI_FORMAT_BC1_UNORM;
++    } else if (fourcc == kDdsFourCCDxt3) {
++      format = DXGI_FORMAT_BC2_UNORM;
++    } else if (fourcc == kDdsFourCCDxt5) {
++      format = DXGI_FORMAT_BC3_UNORM;
++    } else if (fourcc == kDdsFourCCDx10) {
++      if (file.size() < data_offset + 20) {
++        return false;
++      }
++      const u32 resource_dimension = ReadU32LE(data + data_offset + 4);
++      const u32 array_size = ReadU32LE(data + data_offset + 12);
++      if (resource_dimension != kDdsResourceDimensionTexture2D || array_size > 1) {
++        return false;
++      }
++      format = static_cast<DXGI_FORMAT>(ReadU32LE(data + data_offset));
++      data_offset += 20;
++    } else {
++      return false;
++    }
++  } else if (pixel_format_flags & kDdsPixelFormatRgb) {
++    const u32 bit_count = ReadU32LE(data + 88);
++    const u32 r_mask = ReadU32LE(data + 92);
++    const u32 g_mask = ReadU32LE(data + 96);
++    const u32 b_mask = ReadU32LE(data + 100);
++    const u32 a_mask = ReadU32LE(data + 104);
++    if (bit_count == 32 && r_mask == 0x000000FFu && g_mask == 0x0000FF00u &&
++        b_mask == 0x00FF0000u && (a_mask == 0xFF000000u || a_mask == 0)) {
++      format = DXGI_FORMAT_R8G8B8A8_UNORM;
++    } else {
++      return false;
++    }
++  } else {
++    return false;
++  }
++  if (!IsHdSupportedFormat(format)) {
++    return false;
++  }
++
++  u64 needed_size = data_offset;
++  u32 level_width = width;
++  u32 level_height = height;
++  for (u32 level = 0; level < mip_levels; ++level) {
++    needed_size += static_cast<u64>(HdMipRowBytes(format, level_width)) *
++                   HdMipRows(format, level_height);
++    level_width = std::max(level_width >> 1, 1u);
++    level_height = std::max(level_height >> 1, 1u);
++  }
++  if (needed_size > file.size()) {
++    return false;
++  }
++
++  info_out.width = width;
++  info_out.height = height;
++  info_out.mip_levels = mip_levels;
++  info_out.format = format;
++  info_out.data_offset = data_offset;
++  return true;
++}
++
++// Largest readback buffer of one dump batch, so a frame with many new textures does not
++// allocate a very large temporary buffer.
++constexpr u32 kHdDumpBatchSize = 64u << 20;
++
++// Writes one DDS file with the top level of a dumped title texture, in the form the HD texture
++// loader reads: legacy DXT1/DXT3/DXT5 FourCC for block compressed formats, 32 bit RGBA masks
++// for R8G8B8A8_UNORM. source_row_pitch is the row pitch of the readback mapping.
++bool WriteHdDumpDds(const std::filesystem::path& file_path, DXGI_FORMAT format, u32 width,
++                    u32 height, const u8* data, u32 source_row_pitch) {
++  const u32 block_bytes = HdFormatBlockBytes(format);
++  u32 pixel_format_flags, fourcc = 0, bit_count = 0, r_mask = 0, g_mask = 0, b_mask = 0,
++                          a_mask = 0;
++  if (block_bytes != 0) {
++    pixel_format_flags = kDdsPixelFormatFourCC;
++    fourcc = format == DXGI_FORMAT_BC1_UNORM  ? kDdsFourCCDxt1
++             : format == DXGI_FORMAT_BC2_UNORM ? kDdsFourCCDxt3
++                                               : kDdsFourCCDxt5;
++  } else {
++    pixel_format_flags = kDdsPixelFormatRgb | 0x1;  // DDPF_ALPHAPIXELS
++    bit_count = 32;
++    r_mask = 0x000000FFu;
++    g_mask = 0x0000FF00u;
++    b_mask = 0x00FF0000u;
++    a_mask = 0xFF000000u;
++  }
++  const u32 row_bytes = HdMipRowBytes(format, width);
++  const u32 rows = HdMipRows(format, height);
++  const u64 data_size = static_cast<u64>(row_bytes) * rows;
++  std::vector<u8> file(4 + kDdsHeaderSize + static_cast<size_t>(data_size), 0);
++  auto put = [&file](u32 offset, u32 value) { std::memcpy(file.data() + offset, &value, 4); };
++  put(0, kDdsMagic);
++  put(4, kDdsHeaderSize);
++  constexpr u32 kDdsdCaps = 0x1;
++  constexpr u32 kDdsdHeight = 0x2;
++  constexpr u32 kDdsdWidth = 0x4;
++  constexpr u32 kDdsdPitch = 0x8;
++  constexpr u32 kDdsdPixelFormat = 0x1000;
++  constexpr u32 kDdsdMipMapCount = 0x20000;
++  constexpr u32 kDdsdLinearSize = 0x80000;
++  put(8, kDdsdCaps | kDdsdHeight | kDdsdWidth | kDdsdPixelFormat | kDdsdMipMapCount |
++             (block_bytes != 0 ? kDdsdLinearSize : kDdsdPitch));
++  put(12, height);
++  put(16, width);
++  put(20, block_bytes != 0 ? static_cast<u32>(data_size) : row_bytes);
++  put(24, 1);  // depth
++  put(28, 1);  // mip map count
++  put(76, 32);
++  put(80, pixel_format_flags);
++  put(84, fourcc);
++  put(88, bit_count);
++  put(92, r_mask);
++  put(96, g_mask);
++  put(100, b_mask);
++  put(104, a_mask);
++  put(108, 0x1000);  // DDSCAPS_TEXTURE
++  u8* output = file.data() + 4 + kDdsHeaderSize;
++  for (u32 row = 0; row < rows; ++row) {
++    std::memcpy(output + static_cast<size_t>(row) * row_bytes,
++                data + static_cast<size_t>(row) * source_row_pitch, row_bytes);
++  }
++  std::ofstream stream(file_path, std::ios::binary | std::ios::trunc);
++  if (!stream) {
++    return false;
++  }
++  stream.write(reinterpret_cast<const char*>(file.data()),
++               static_cast<std::streamsize>(file.size()));
++  return stream.good();
++}
++
++}  // namespace
++
+ namespace shaders {
+ #include "gpu/xenos/shaders/bytecode/d3d12_5_1/texture_load_128bpb_cs.h"
+ #include "gpu/xenos/shaders/bytecode/d3d12_5_1/texture_load_128bpb_scaled_cs.h"
+@@ -81,7 +348,8 @@ D3D12TextureCache::D3D12TextureCache(Key, const xenos::RegisterFile& register_fi
+     : TextureCache(register_file, settings, shared_memory, draw_resolution_scale_x,
+                    draw_resolution_scale_y),
+       command_processor_(command_processor),
+-      bindless_resources_used_(bindless_resources_used) {}
++      bindless_resources_used_(bindless_resources_used),
++      xenos_settings_(settings) {}
+ 
+ D3D12TextureCache::~D3D12TextureCache() {
+   // Textures must be destroyed while the descriptor cache exists, as ~D3D12Texture uses it.
+@@ -327,6 +595,10 @@ bool D3D12TextureCache::Initialize() {
+ void D3D12TextureCache::ClearCache() {
+   TextureCache::ClearCache();
+ 
++  hd_upload_buffer_pool_.reset();
++  hd_textures_warned_.clear();
++  hd_textures_loaded_ = 0;
++
+   srv_descriptor_cache_free_.clear();
+   srv_descriptor_cache_free_count_ = 0;
+   srv_descriptor_cache_allocated_ = 0;
+@@ -336,6 +608,10 @@ void D3D12TextureCache::ClearCache() {
+ void D3D12TextureCache::BeginSubmission(u64 new_submission_index) {
+   TextureCache::BeginSubmission(new_submission_index);
+ 
++  if (hd_upload_buffer_pool_ != nullptr) {
++    hd_upload_buffer_pool_->Reclaim(command_processor_.GetCompletedSubmission());
++  }
++
+   // ExecuteCommandLists is a full UAV and aliasing barrier.
+   if (IsDrawResolutionScaled()) {
+     size_t scaled_resolve_buffer_count = GetScaledResolveBufferCount();
+@@ -569,6 +845,18 @@ D3D12TextureCache::SamplerParameters D3D12TextureCache::GetSamplerParameters(
      const D3D12Shader::SamplerBinding& binding) const {
    const auto& regs = GetRegisterFile();
    xenos::TextureFetch fetch = regs.GetTextureFetch(binding.fetch_constant);
@@ -905,7 +1260,7 @@ index 52c41c4..b21acb1 100644
  
    SamplerParameters parameters;
  
-@@ -610,7 +622,6 @@ D3D12TextureCache::SamplerParameters D3D12TextureCache::GetSamplerParameters(
+@@ -610,7 +898,6 @@ D3D12TextureCache::SamplerParameters D3D12TextureCache::GetSamplerParameters(
    xenos::AnisoFilter aniso_filter = binding.aniso_filter == xenos::AnisoFilter::kUseFetchConst
                                          ? fetch.aniso_filter
                                          : binding.aniso_filter;
@@ -913,7 +1268,7 @@ index 52c41c4..b21acb1 100644
    if (anisotropic_override > -1 && anisotropic_override < 6 && has_mips && !mip_base_map &&
        min_mag_linear && mip_filter_bilinear_or_trilinear) {
      aniso_filter = static_cast<xenos::AnisoFilter>(anisotropic_override);
-@@ -628,6 +639,14 @@ D3D12TextureCache::SamplerParameters D3D12TextureCache::GetSamplerParameters(
+@@ -628,6 +915,14 @@ D3D12TextureCache::SamplerParameters D3D12TextureCache::GetSamplerParameters(
    }
    parameters.mip_base_map = mip_base_map;
  
@@ -928,11 +1283,575 @@ index 52c41c4..b21acb1 100644
    return parameters;
  }
  
+@@ -1016,6 +1311,7 @@ D3D12TextureCache::D3D12Texture::D3D12Texture(D3D12TextureCache& texture_cache,
+ 
+ D3D12TextureCache::D3D12Texture::~D3D12Texture() {
+   auto& d3d12_texture_cache = static_cast<D3D12TextureCache&>(GetTextureCache());
++  d3d12_texture_cache.RemovePendingHdTextureDump(this);
+   for (const auto& descriptor_pair : srv_descriptors_) {
+     d3d12_texture_cache.ReleaseTextureDescriptor(descriptor_pair.second);
+   }
+@@ -1133,15 +1429,19 @@ std::unique_ptr<TextureCache::Texture> D3D12TextureCache::CreateTexture(TextureK
+   } else {
+     desc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
+   }
++  std::unique_ptr<D3D12Texture::HdTextureData> hd_textures;
++  if (IsHdTexturesEnabled()) {
++    hd_textures = TryLoadHdTexture(key);
++  }
+   desc.Alignment = 0;
+-  desc.Width = key.GetWidth();
+-  desc.Height = key.GetHeight();
++  desc.Width = hd_textures ? hd_textures->width : key.GetWidth();
++  desc.Height = hd_textures ? hd_textures->height : key.GetHeight();
+   if (key.scaled_resolve) {
+     desc.Width *= GetDrawResolutionScaleX();
+     desc.Height *= GetDrawResolutionScaleY();
+   }
+   desc.DepthOrArraySize = key.GetDepthOrArraySize();
+-  desc.MipLevels = key.mip_max_level + 1;
++  desc.MipLevels = hd_textures ? hd_textures->mip_levels : key.mip_max_level + 1;
+   desc.SampleDesc.Count = 1;
+   desc.SampleDesc.Quality = 0;
+   desc.Layout = D3D12_TEXTURE_LAYOUT_UNKNOWN;
+@@ -1156,13 +1456,447 @@ std::unique_ptr<TextureCache::Texture> D3D12TextureCache::CreateTexture(TextureK
+                                              resource_state, nullptr, IID_PPV_ARGS(&resource)))) {
+     return nullptr;
+   }
+-  return std::make_unique<D3D12Texture>(*this, key, resource.Get(), resource_state);
++  std::unique_ptr<D3D12Texture> texture =
++      std::make_unique<D3D12Texture>(*this, key, resource.Get(), resource_state);
++  if (hd_textures) {
++    texture->SetHdTextures(std::move(hd_textures));
++  }
++  return texture;
++}
++
++bool D3D12TextureCache::IsHdTexturesEnabled() const {
++  return xenos_settings_.hd_textures.Get();
++}
++
++bool D3D12TextureCache::GetHdTextureContentHash(TextureKey key, u64& hash_out) {
++  // Textures rendered by the game each frame (for example EDRAM resolve destinations) are written
++  // on the GPU, so guest memory does not hold their current image. Never replace or dump them: a
++  // static HD snapshot cannot follow their updates and would stay on screen.
++  const xenos::GuestTextureLayout guest_layout = key.GetGuestLayout();
++  const u32 base_size = guest_layout.base.level_data_extent_bytes;
++  const u32 mips_size = guest_layout.mips_total_extent_bytes;
++  if (base_size == 0 ||
++      GetSharedMemory().MayRangeDifferFromGuestMemory(key.base_page << 12, base_size) ||
++      (mips_size != 0 &&
++       GetSharedMemory().MayRangeDifferFromGuestMemory(key.mip_page << 12, mips_size))) {
++    return false;
++  }
++  // Hash the texture description without the guest addresses, tiling pitch or conversion
++  // variants, and the guest bytes of the base level. The same title texture always gets the same
++  // hash, wherever the title loads it.
++  TextureKey content_key = key;
++  content_key.base_page = 0;
++  content_key.mip_page = 0;
++  content_key.pitch = 0;
++  content_key.scaled_resolve = 0;
++  content_key.signed_separate = 0;
++  content_key.linear_components = 0;
++  content_key.is_valid = 1;
++  const u64 meta_hash = rex::HashXXH3(std::span<const u8>(
++      reinterpret_cast<const u8*>(&content_key), sizeof(content_key)));
++  const auto base_bytes = GetSharedMemory().GetPhysicalMemory().GetReadOnlyPhysicalSpan(
++      PhysicalRange{static_cast<u32>(key.base_page << 12), base_size});
++  if (!base_bytes) {
++    return false;
++  }
++  const u64 data_hash = rex::HashXXH3(
++      std::span<const u8>(reinterpret_cast<const u8*>(base_bytes->data()), base_bytes->size()));
++  const u64 hash_input[2] = {meta_hash, data_hash};
++  hash_out = rex::HashXXH3(
++      std::span<const u8>(reinterpret_cast<const u8*>(hash_input), sizeof(hash_input)));
++  return true;
++}
++
++std::unique_ptr<D3D12TextureCache::D3D12Texture::HdTextureData>
++D3D12TextureCache::TryLoadHdTexture(TextureKey key) {
++  DXGI_FORMAT host_format;
++  if (!IsHdTextureCandidateKey(key, host_format)) {
++    return nullptr;
++  }
++  u64 hash = 0;
++  if (!GetHdTextureContentHash(key, hash)) {
++    return nullptr;
++  }
++  const std::string file_name = HdTextureFileName(hash);
++  const std::filesystem::path file_path =
++      ResolveExeRelativePath(xenos_settings_.hd_textures_path.Get()) / file_name;
++  std::error_code ec;
++  if (!std::filesystem::is_regular_file(file_path, ec)) {
++    return nullptr;
++  }
++  auto warn_once = [this, hash, &file_name](const char* reason) {
++    if (hd_textures_warned_.insert(hash).second) {
++      REXGPU_WARN("HD textures: {} {}", file_name, reason);
++    }
++  };
++  const u64 file_size = std::filesystem::file_size(file_path, ec);
++  if (ec || file_size < 148 || file_size > kHdMaxFileSize) {
++    warn_once("is empty, too small or too large");
++    return nullptr;
++  }
++  std::vector<u8> file_data(static_cast<size_t>(file_size));
++  std::ifstream file_stream(file_path, std::ios::binary);
++  if (!file_stream.read(reinterpret_cast<char*>(file_data.data()),
++                        static_cast<std::streamsize>(file_data.size()))) {
++    warn_once("could not be read");
++    return nullptr;
++  }
++  HdDdsInfo info;
++  if (!ParseHdDds(file_data, info)) {
++    warn_once("is not a supported 2D DDS file");
++    return nullptr;
++  }
++  if (info.format != host_format) {
++    warn_once("has a different format than the title texture");
++    return nullptr;
++  }
++  const u32 width = key.GetWidth();
++  const u32 height = key.GetHeight();
++  if (info.width < width || info.height < height) {
++    warn_once("is smaller than the title texture");
++    return nullptr;
++  }
++  if (info.width == width && info.height == height) {
++    warn_once("has the same size as the title texture, so it is not an HD texture");
++    return nullptr;
++  }
++  // Reject files that cannot fit one upload buffer page while the texture resource still has
++  // the title texture's size.
++  u64 upload_size = 0;
++  u32 level_width = info.width;
++  u32 level_height = info.height;
++  for (u32 level = 0; level < info.mip_levels; ++level) {
++    upload_size += HdMipUploadSize(info.format, level_width, level_height);
++    level_width = std::max(level_width >> 1, 1u);
++    level_height = std::max(level_height >> 1, 1u);
++  }
++  if (upload_size > kHdUploadBufferPoolPageSize) {
++    warn_once("is too large to upload");
++    return nullptr;
++  }
++  auto hd_textures = std::make_unique<D3D12Texture::HdTextureData>();
++  hd_textures->file_data = std::move(file_data);
++  hd_textures->width = info.width;
++  hd_textures->height = info.height;
++  hd_textures->mip_levels = info.mip_levels;
++  hd_textures->format = info.format;
++  hd_textures->data_offset = info.data_offset;
++  return hd_textures;
++}
++
++bool D3D12TextureCache::UploadHdTexture(D3D12Texture& texture) {
++  D3D12Texture::HdTextureData* hd_textures = texture.GetHdTextures();
++  if (hd_textures == nullptr || hd_textures->uploaded) {
++    return true;
++  }
++  TextureKey key = texture.GetKey();
++  const u32 mip_levels = hd_textures->mip_levels;
++  const DXGI_FORMAT format = hd_textures->format;
++  // Typed format for the copy footprint, as the R8G8B8A8 resource is typeless.
++  const DXGI_FORMAT footprint_format = GetDXGIUnormFormat(key);
++  const u32 block_bytes = HdFormatBlockBytes(format);
++
++  struct UploadLevel {
++    D3D12_PLACED_SUBRESOURCE_FOOTPRINT footprint;
++    u32 source_offset;
++    u32 upload_offset;
++    u32 row_bytes;
++    u32 rows;
++    u32 row_pitch;
++  };
++  std::vector<UploadLevel> upload_levels(mip_levels);
++  u32 upload_size = 0;
++  u32 source_offset = hd_textures->data_offset;
++  u32 level_width = hd_textures->width;
++  u32 level_height = hd_textures->height;
++  for (UploadLevel& upload_level : upload_levels) {
++    // Block compressed copy footprints cover whole blocks.
++    const u32 width_texels =
++        block_bytes != 0 ? (std::max(1u, (level_width + 3) >> 2) << 2) : level_width;
++    const u32 height_texels =
++        block_bytes != 0 ? (std::max(1u, (level_height + 3) >> 2) << 2) : level_height;
++    const u32 row_bytes = HdMipRowBytes(format, level_width);
++    const u32 rows = HdMipRows(format, level_height);
++    const u32 row_pitch = rex::RoundUpPow2(
++        row_bytes, static_cast<u32>(D3D12_TEXTURE_DATA_PITCH_ALIGNMENT));
++    D3D12_PLACED_SUBRESOURCE_FOOTPRINT& footprint = upload_level.footprint;
++    footprint.Offset = upload_size;
++    footprint.Footprint.Format = footprint_format;
++    footprint.Footprint.Width = width_texels;
++    footprint.Footprint.Height = height_texels;
++    footprint.Footprint.Depth = 1;
++    footprint.Footprint.RowPitch = row_pitch;
++    upload_level.source_offset = source_offset;
++    upload_level.upload_offset = upload_size;
++    upload_level.row_bytes = row_bytes;
++    upload_level.rows = rows;
++    upload_level.row_pitch = row_pitch;
++    upload_size += HdMipUploadSize(format, level_width, level_height);
++    source_offset += row_bytes * rows;
++    level_width = std::max(level_width >> 1, 1u);
++    level_height = std::max(level_height >> 1, 1u);
++  }
++  if (upload_size == 0 || upload_size > kHdUploadBufferPoolPageSize) {
++    REXGPU_WARN("HD textures: an HD texture of {}x{} is too large to upload", hd_textures->width,
++                hd_textures->height);
++    return false;
++  }
++  if (hd_upload_buffer_pool_ == nullptr) {
++    hd_upload_buffer_pool_ = std::make_unique<gpu::d3d12::D3D12UploadBufferPool>(
++        command_processor_.GetD3D12Provider(), kHdUploadBufferPoolPageSize);
++  }
++  ID3D12Resource* upload_buffer = nullptr;
++  size_t upload_buffer_offset = 0;
++  u8* upload_mapping = hd_upload_buffer_pool_->Request(
++      command_processor_.GetCurrentSubmission(), upload_size,
++      static_cast<size_t>(D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT), &upload_buffer,
++      &upload_buffer_offset, nullptr);
++  if (upload_mapping == nullptr) {
++    REXGPU_WARN("HD textures: no upload buffer for an HD texture");
++    return false;
++  }
++  for (const UploadLevel& upload_level : upload_levels) {
++    const u8* source = hd_textures->file_data.data() + upload_level.source_offset;
++    u8* destination = upload_mapping + upload_level.upload_offset;
++    for (u32 row = 0; row < upload_level.rows; ++row) {
++      std::memcpy(destination + row * upload_level.row_pitch,
++                  source + row * upload_level.row_bytes, upload_level.row_bytes);
++    }
++  }
++
++  DeferredCommandList& command_list = command_processor_.GetDeferredCommandList();
++  ID3D12Resource* texture_resource = texture.GetResource();
++  command_processor_.PushTransitionBarrier(
++      texture_resource, texture.SetResourceState(D3D12_RESOURCE_STATE_COPY_DEST),
++      D3D12_RESOURCE_STATE_COPY_DEST);
++  command_processor_.SubmitBarriers();
++  D3D12_TEXTURE_COPY_LOCATION location_source, location_dest;
++  location_source.pResource = upload_buffer;
++  location_source.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
++  location_dest.pResource = texture_resource;
++  location_dest.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
++  for (u32 level = 0; level < mip_levels; ++level) {
++    location_source.PlacedFootprint = upload_levels[level].footprint;
++    location_source.PlacedFootprint.Offset += static_cast<UINT64>(upload_buffer_offset);
++    location_dest.SubresourceIndex = level;
++    command_list.D3DCopyTextureRegion(&location_dest, 0, 0, 0, &location_source, nullptr);
++  }
++
++  hd_textures->uploaded = true;
++  std::vector<u8>().swap(hd_textures->file_data);
++  ++hd_textures_loaded_;
++  REXGPU_INFO("HD textures: replaced a {}x{} texture with {}x{} ({} mips), {} HD texture(s) loaded",
++              key.GetWidth(), key.GetHeight(), hd_textures->width, hd_textures->height, mip_levels,
++              hd_textures_loaded_);
++  return true;
++}
++
++bool D3D12TextureCache::IsHdTextureCandidateKey(TextureKey key,
++                                                DXGI_FORMAT& host_format_out) const {
++  // Plain 2D textures without conversion variants only, so the replacement format matches the
++  // host format the title texture is sampled with.
++  if (!key.is_valid || key.scaled_resolve || key.linear_components || key.signed_separate ||
++      key.dimension != xenos::DataDimension::k2DOrStacked || key.GetDepthOrArraySize() != 1) {
++    return false;
++  }
++  const DXGI_FORMAT host_format = GetDXGIUnormFormat(key);
++  if (!IsHdSupportedFormat(host_format)) {
++    return false;
++  }
++  host_format_out = host_format;
++  return true;
++}
++
++void D3D12TextureCache::QueueHdTextureDump(D3D12Texture& texture) {
++  if (!xenos_settings_.hd_textures_dump.Get()) {
++    return;
++  }
++  const TextureKey key = texture.GetKey();
++  DXGI_FORMAT host_format;
++  if (!IsHdTextureCandidateKey(key, host_format)) {
++    return;
++  }
++  // The dumped bytes must be in the same format the loader reads from a replacement file. The
++  // R8G8B8A8 resource is typeless; its typed view is R8G8B8A8_UNORM.
++  const DXGI_FORMAT resource_format = GetDXGIResourceFormat(key);
++  if (resource_format != host_format && resource_format != DXGI_FORMAT_R8G8B8A8_TYPELESS) {
++    return;
++  }
++  u64 hash = 0;
++  if (!GetHdTextureContentHash(key, hash)) {
++    return;
++  }
++  if (!hd_dump_queued_.insert(hash).second) {
++    return;
++  }
++  std::error_code ec;
++  if (std::filesystem::is_regular_file(
++          ResolveExeRelativePath(xenos_settings_.hd_textures_dump_path.Get()) /
++              HdTextureFileName(hash),
++          ec)) {
++    return;
++  }
++  HdDumpEntry entry;
++  entry.texture = &texture;
++  entry.hash = hash;
++  entry.width = key.GetWidth();
++  entry.height = key.GetHeight();
++  entry.format = host_format;
++  hd_dump_pending_.push_back(entry);
++}
++
++void D3D12TextureCache::RemovePendingHdTextureDump(const D3D12Texture* texture) {
++  hd_dump_pending_.erase(std::remove_if(hd_dump_pending_.begin(), hd_dump_pending_.end(),
++                                        [texture](const HdDumpEntry& entry) {
++                                          return entry.texture == texture;
++                                        }),
++                         hd_dump_pending_.end());
++}
++
++void D3D12TextureCache::FlushHdTextureDumps() {
++  if (hd_dump_pending_.empty()) {
++    return;
++  }
++  std::vector<HdDumpEntry> pending;
++  pending.swap(hd_dump_pending_);
++  auto log_error_once = [this](const char* message) {
++    if (!hd_dump_error_logged_) {
++      hd_dump_error_logged_ = true;
++      REXGPU_WARN("HD textures: {}", message);
++    }
++  };
++  std::error_code ec;
++  const std::filesystem::path dump_directory =
++      ResolveExeRelativePath(xenos_settings_.hd_textures_dump_path.Get());
++  std::filesystem::create_directories(dump_directory, ec);
++  if (ec) {
++    log_error_once("could not create the HD texture dump folder");
++    return;
++  }
++  struct DumpCopy {
++    HdDumpEntry entry;
++    std::string file_name;
++    u32 row_bytes = 0;
++    u32 rows = 0;
++    u32 row_pitch = 0;
++    u32 size = 0;
++    u32 offset = 0;
++  };
++  std::vector<DumpCopy> copies;
++  copies.reserve(pending.size());
++  for (const HdDumpEntry& entry : pending) {
++    DumpCopy copy;
++    copy.entry = entry;
++    copy.file_name = HdTextureFileName(entry.hash);
++    if (std::filesystem::is_regular_file(dump_directory / copy.file_name, ec)) {
++      continue;
++    }
++    copy.row_bytes = HdMipRowBytes(entry.format, entry.width);
++    copy.rows = HdMipRows(entry.format, entry.height);
++    copy.row_pitch =
++        rex::RoundUpPow2(copy.row_bytes, static_cast<u32>(D3D12_TEXTURE_DATA_PITCH_ALIGNMENT));
++    const u64 size = static_cast<u64>(copy.row_pitch) * copy.rows;
++    if (size == 0 || size > kHdDumpBatchSize) {
++      log_error_once("a title texture is too large to dump");
++      continue;
++    }
++    copy.size = static_cast<u32>(size);
++    copies.push_back(copy);
++  }
++  size_t first = 0;
++  while (first < copies.size()) {
++    u32 total_size = 0;
++    size_t last = first;
++    while (last < copies.size()) {
++      const u32 offset = static_cast<u32>(
++          rex::RoundUpPow2(total_size, static_cast<u32>(D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT)));
++      if (last > first && static_cast<u64>(offset) + copies[last].size > kHdDumpBatchSize) {
++        break;
++      }
++      copies[last].offset = offset;
++      total_size = offset + copies[last].size;
++      ++last;
++    }
++    if (!command_processor_.BeginAuxiliarySubmission()) {
++      log_error_once("could not begin a submission to dump title textures");
++      return;
++    }
++    const gpu::d3d12::D3D12Provider& provider = command_processor_.GetD3D12Provider();
++    ID3D12Device* device = provider.GetDevice();
++    D3D12_RESOURCE_DESC buffer_desc;
++    gpu::d3d12::objects::FillBufferResourceDesc(buffer_desc, total_size,
++                                                D3D12_RESOURCE_FLAG_NONE);
++    Microsoft::WRL::ComPtr<ID3D12Resource> readback;
++    if (FAILED(device->CreateCommittedResource(
++            &gpu::d3d12::objects::kHeapPropertiesReadback, provider.GetHeapFlagCreateNotZeroed(),
++            &buffer_desc, D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(&readback)))) {
++      log_error_once("could not create an HD texture dump readback buffer");
++      return;
++    }
++    DeferredCommandList& command_list = command_processor_.GetDeferredCommandList();
++    for (size_t i = first; i < last; ++i) {
++      const DumpCopy& copy = copies[i];
++      ID3D12Resource* texture_resource = copy.entry.texture->GetResource();
++      command_processor_.PushTransitionBarrier(
++          texture_resource,
++          copy.entry.texture->SetResourceState(D3D12_RESOURCE_STATE_COPY_SOURCE),
++          D3D12_RESOURCE_STATE_COPY_SOURCE);
++      command_processor_.SubmitBarriers();
++      D3D12_TEXTURE_COPY_LOCATION location_source, location_dest;
++      location_source.pResource = texture_resource;
++      location_source.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
++      location_source.SubresourceIndex = 0;
++      location_dest.pResource = readback.Get();
++      location_dest.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
++      D3D12_PLACED_SUBRESOURCE_FOOTPRINT& footprint = location_dest.PlacedFootprint;
++      footprint.Offset = copy.offset;
++      footprint.Footprint.Format = copy.entry.format;
++      footprint.Footprint.Width = copy.entry.width;
++      footprint.Footprint.Height = copy.entry.height;
++      footprint.Footprint.Depth = 1;
++      footprint.Footprint.RowPitch = copy.row_pitch;
++      command_list.D3DCopyTextureRegion(&location_dest, 0, 0, 0, &location_source, nullptr);
++    }
++    if (!command_processor_.AwaitAllQueueOperationsCompletion()) {
++      log_error_once("could not finish the GPU copy for an HD texture dump");
++      return;
++    }
++    D3D12_RANGE read_range = {0, total_size};
++    void* mapping = nullptr;
++    if (FAILED(readback->Map(0, &read_range, &mapping))) {
++      log_error_once("could not map the HD texture dump readback buffer");
++      return;
++    }
++    const u8* bytes = static_cast<const u8*>(mapping);
++    for (size_t i = first; i < last; ++i) {
++      const DumpCopy& copy = copies[i];
++      if (!WriteHdDumpDds(dump_directory / copy.file_name, copy.entry.format,
++                          copy.entry.width, copy.entry.height, bytes + copy.offset,
++                          copy.row_pitch)) {
++        log_error_once("could not write an HD texture dump file");
++        continue;
++      }
++      REXGPU_INFO("HD textures: dumped {} ({}x{}, format {})", copy.file_name,
++                  copy.entry.width, copy.entry.height, static_cast<u32>(copy.entry.format));
++    }
++    D3D12_RANGE write_range = {0, 0};
++    readback->Unmap(0, &write_range);
++    first = last;
++  }
+ }
+ 
+ bool D3D12TextureCache::LoadHostTextureDataFromResidentMemory(Texture& texture, bool load_base,
+                                                               bool load_mips) {
+   REX_PROFILE_SCOPE("Texture load");
+   D3D12Texture& d3d12_texture = static_cast<D3D12Texture&>(texture);
++  if (d3d12_texture.HasHdTextures()) {
++    if (UploadHdTexture(d3d12_texture)) {
++      d3d12_texture.MarkAsUsed();
++      return true;
++    }
++    // The replacement could not be uploaded; use the title's own texture data instead.
++    d3d12_texture.SetHdTextures(nullptr);
++  }
+   TextureKey texture_key = d3d12_texture.GetKey();
+ 
+   DeferredCommandList& command_list = command_processor_.GetDeferredCommandList();
+@@ -1524,6 +2258,10 @@ bool D3D12TextureCache::LoadHostTextureDataFromResidentMemory(Texture& texture,
+ 
+   command_processor_.ReleaseScratchGPUBuffer(copy_buffer, copy_buffer_state);
+ 
++  if (load_base) {
++    QueueHdTextureDump(d3d12_texture);
++  }
++
+   return true;
+ }
+ 
+@@ -1676,7 +2414,7 @@ u32 D3D12TextureCache::FindOrCreateTextureDescriptor(D3D12Texture& texture,
+     return UINT32_MAX;
+   }
+ 
+-  u32 mip_levels = texture_key.mip_max_level + 1;
++  u32 mip_levels = texture.GetSRVMipLevels();
+   ID3D12Resource* resource_for_view = texture.GetResource();
+   switch (dimension) {
+     case xenos::DataDimension::k3D:
 diff --git a/src/gpu/xenos/d3d12/texture_cache.h b/src/gpu/xenos/d3d12/texture_cache.h
-index f4c882f..93d0e6b 100644
+index f4c882f..bc86311 100644
 --- a/src/gpu/xenos/d3d12/texture_cache.h
 +++ b/src/gpu/xenos/d3d12/texture_cache.h
-@@ -274,12 +274,23 @@ class D3D12TextureCache final : public TextureCache {
+@@ -12,9 +12,12 @@
+ #pragma once
+ 
+ #include <array>
++#include <filesystem>
+ #include <functional>
+ #include <memory>
++#include <string>
+ #include <unordered_map>
++#include <unordered_set>
+ #include <utility>
+ #include <vector>
+ 
+@@ -36,6 +39,7 @@
+ namespace rex::gpu::d3d12 {
+ 
+ class D3D12CommandProcessor;
++class D3D12UploadBufferPool;
+ 
+ class D3D12TextureCache final : public TextureCache {
+   struct Key {};
+@@ -94,6 +98,12 @@ class D3D12TextureCache final : public TextureCache {
+   void BeginFrame() override;
+   void EndFrame();
+ 
++  /**
++   * Writes the title texture dumps queued since the last call (gpu.xenos.hd_textures_dump).
++   * Must be called when no submission is open, after the frame commands were submitted.
++   */
++  void FlushHdTextureDumps();
++
+   /**
+    * Creates and untiles the textures shaders need. May bind compute pipelines, so it must run
+    * before the drawing pipeline is bound.
+@@ -265,6 +275,29 @@ class D3D12TextureCache final : public TextureCache {
+                           bool track_usage = true);
+     ~D3D12Texture();
+ 
++    /** Optional HD replacement texture data (gpu.xenos.hd_textures), null when not replaced. */
++    struct HdTextureData {
++      /** Whole DDS file until the upload finishes. */
++      std::vector<u8> file_data;
++      u32 width = 0;
++      u32 height = 0;
++      u32 mip_levels = 0;
++      DXGI_FORMAT format = DXGI_FORMAT_UNKNOWN;
++      /** Offset of mip 0 data in file_data. */
++      u32 data_offset = 0;
++      bool uploaded = false;
++    };
++    bool HasHdTextures() const { return hd_textures_ != nullptr; }
++    HdTextureData* GetHdTextures() const { return hd_textures_.get(); }
++    void SetHdTextures(std::unique_ptr<HdTextureData> hd_textures) {
++      hd_textures_ = std::move(hd_textures);
++      srv_mip_levels_override_ = hd_textures_ ? hd_textures_->mip_levels : 0;
++    }
++    /** Mip levels the SRV exposes: the HD texture's count, or the title texture's. */
++    u32 GetSRVMipLevels() const {
++      return srv_mip_levels_override_ ? srv_mip_levels_override_ : GetKey().mip_max_level + 1;
++    }
++
+     ID3D12Resource* GetResource() const { return resource_.Get(); }
+ 
+     D3D12_RESOURCE_STATES SetResourceState(D3D12_RESOURCE_STATES new_state) {
+@@ -274,12 +307,23 @@ class D3D12TextureCache final : public TextureCache {
      }
  
      u32 GetSRVDescriptorIndex(SRVDescriptorKey descriptor_key) const {
@@ -957,16 +1876,38 @@ index f4c882f..93d0e6b 100644
      }
  
     private:
-@@ -289,6 +300,8 @@ class D3D12TextureCache final : public TextureCache {
+@@ -289,6 +333,30 @@ class D3D12TextureCache final : public TextureCache {
  
      /** Bindful uses the non shader visible cache, bindless the global shader visible heap. */
      std::unordered_map<SRVDescriptorKey, u32, SRVDescriptorKey::Hasher> srv_descriptors_;
 +    mutable SRVDescriptorKey last_srv_descriptor_key_;
 +    mutable u32 last_srv_descriptor_index_ = UINT32_MAX;
++
++    std::unique_ptr<HdTextureData> hd_textures_;
++    u32 srv_mip_levels_override_ = 0;
++  };
++
++  /** Optional HD texture replacement (gpu.xenos.hd_textures), off by default. */
++  bool IsHdTexturesEnabled() const;
++  bool GetHdTextureContentHash(TextureKey key, u64& hash_out);
++  /** Plain 2D single-layer textures in a format HD replacement files support. */
++  bool IsHdTextureCandidateKey(TextureKey key, DXGI_FORMAT& host_format_out) const;
++  std::unique_ptr<D3D12Texture::HdTextureData> TryLoadHdTexture(TextureKey key);
++  bool UploadHdTexture(D3D12Texture& texture);
++
++  /** Optional dump of the title's own replaceable textures (gpu.xenos.hd_textures_dump). */
++  void QueueHdTextureDump(D3D12Texture& texture);
++  void RemovePendingHdTextureDump(const D3D12Texture* texture);
++  struct HdDumpEntry {
++    D3D12Texture* texture = nullptr;
++    u64 hash = 0;
++    u32 width = 0;
++    u32 height = 0;
++    DXGI_FORMAT format = DXGI_FORMAT_UNKNOWN;
    };
  
    static constexpr u32 kSRVDescriptorCachePageSize = 65536;
-@@ -438,6 +451,19 @@ class D3D12TextureCache final : public TextureCache {
+@@ -438,8 +506,32 @@ class D3D12TextureCache final : public TextureCache {
  
    static constexpr const HostFormat (&kHostFormats)[64] = texture_host_formats::kHostFormats;
  
@@ -985,7 +1926,20 @@ index f4c882f..93d0e6b 100644
 +
    D3D12CommandProcessor& command_processor_;
    bool bindless_resources_used_;
++  const XenosSettings& xenos_settings_;
++
++  /** Upload buffer pool for HD texture replacements, made on first use. */
++  std::unique_ptr<D3D12UploadBufferPool> hd_upload_buffer_pool_;
++  std::unordered_set<u64> hd_textures_warned_;
++  u64 hd_textures_loaded_ = 0;
++  /** Textures loaded this frame whose title data is waiting to be dumped at frame end. */
++  std::vector<HdDumpEntry> hd_dump_pending_;
++  /** Hashes already queued for dump in this run, so a texture is dumped only once. */
++  std::unordered_set<u64> hd_dump_queued_;
++  bool hd_dump_error_logged_ = false;
  
+   Microsoft::WRL::ComPtr<ID3D12RootSignature> load_root_signature_;
+   std::array<Microsoft::WRL::ComPtr<ID3D12PipelineState>, kLoadShaderCount> load_pipelines_;
 diff --git a/src/gpu/xenos/pipeline/render_target/cache.cpp b/src/gpu/xenos/pipeline/render_target/cache.cpp
 index cf6ac95..a66bf1a 100644
 --- a/src/gpu/xenos/pipeline/render_target/cache.cpp
@@ -1844,6 +2798,20 @@ index 56dd456..e61d59c 100644
    size_t merged_write = 0;
    for (size_t i = 1; i < merged_ranges_.size(); ++i) {
      std::pair<u32, u32>& range_previous = merged_ranges_[merged_write];
+diff --git a/src/gpu/xenos/shared_memory.h b/src/gpu/xenos/shared_memory.h
+index 0364661..1f7d394 100644
+--- a/src/gpu/xenos/shared_memory.h
++++ b/src/gpu/xenos/shared_memory.h
+@@ -143,6 +143,9 @@ class REX_GPU_XENOS_API SharedMemory : public rex::NonCopyable, public IPhysical
+    */
+   void ApplyCommandProcessorWrites();
+ 
++  /** Returns the guest physical memory that the host GPU memory copy is made from. */
++  IPhysicalMemory& GetPhysicalMemory() const { return physical_memory_; }
++
+   /**
+    * Returns true when every page of the range holds the current guest data, uploaded or written by
+    * the GPU and not invalidated by the CPU since.
 diff --git a/src/gpu/xenos/xenos_counters.h b/src/gpu/xenos/xenos_counters.h
 index 06277ae..8c01e2f 100644
 --- a/src/gpu/xenos/xenos_counters.h
@@ -1858,7 +2826,7 @@ index 06277ae..8c01e2f 100644
  
  /**
 diff --git a/src/gpu/xenos/xenos_settings.h b/src/gpu/xenos/xenos_settings.h
-index a949d86..23e3a90 100644
+index a949d86..72241a6 100644
 --- a/src/gpu/xenos/xenos_settings.h
 +++ b/src/gpu/xenos/xenos_settings.h
 @@ -74,11 +74,16 @@ class XenosSettings : public SettingOwner {
@@ -1882,3 +2850,30 @@ index a949d86..23e3a90 100644
        "Invalidate only the pages a CPU write touches, which gives fewer texture reloads and "
        "uploads but more write faults. When off, a write also invalidates "
        "pages around it, within a block of 64 pages, up to the nearest page the GPU wrote or "
+@@ -118,6 +123,26 @@ class XenosSettings : public SettingOwner {
+   REX_SETTING(bool, direct_host_resolve, true,
+               "Resolve from host render targets to shared memory when possible");
+   REX_SETTING(bool, texture_3d_to_2d, true, "Sample 3D textures as 2D textures");
++  // RedemptionRecomp: optional HD texture replacement, off by default so the title still runs
++  // with no HD texture files. The runtime looks for <hash>.dds files in hd_textures_path.
++  REX_SETTING(bool, hd_textures, false,
++              "Optional HD texture replacement. When on, .dds files in the hd_textures_path "
++              "folder replace matching title textures. When off, or when no file matches, the "
++              "title's own textures are used");
++  REX_SETTING(std::string, hd_textures_path, "textures/hd",
++              "Folder with optional HD replacement .dds files. A relative path is relative to "
++              "the folder with the executable");
++  // RedemptionRecomp: optional dump of the title's own replaceable textures, off by default.
++  // Files are named with the same <hash>.dds name the HD texture loader uses, so a pack maker
++  // can find the hash of each texture and see the original image.
++  REX_SETTING(bool, hd_textures_dump, false,
++              "Write the title's own textures as .dds files named with their hashes to the "
++              "hd_textures_dump_path folder, so you can find texture hashes and make HD "
++              "replacement files. Only textures the HD option can replace are dumped, once "
++              "per run. Takes effect for textures loaded after the change");
++  REX_SETTING(std::string, hd_textures_dump_path, "textures/dump",
++              "Folder for dumped title textures. A relative path is relative to the folder "
++              "with the executable");
+   REX_SETTING(bool, draw_resolution_scaled_texture_offsets, true,
+               "With draw resolution scaling, take the texture fetch offsets and getWeights of "
+               "resolution scaled textures in host texels instead of guest texels",

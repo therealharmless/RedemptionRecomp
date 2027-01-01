@@ -2,7 +2,7 @@
 
 Recompilation project for the Xbox 360 release of Red Dead Redemption with ReXGlue 0.16.1. It translates the game executable to C++, builds a Windows executable, and runs the game on a PC. The current TU9 build reaches the title screen, main menu, intro, and Armadillo Station town at 60 FPS with keyboard and mouse input. It is an early build, not a complete port.
 
-See `boot-test/RESULTS.md` for the full results, `RELEASE_NOTES.md` for the v1.0.2 stable release notes, and `boot-test/INPUTS.md` for input records. The project is under the BSD 3-Clause License; see `LICENSE` and `PROVENANCE.md` for scope and clean-room notes.
+See `boot-test/RESULTS.md` for the full results, `RELEASE_NOTES.md` for the v1.1.0 stable release notes, and `boot-test/INPUTS.md` for input records. The project is under the BSD 3-Clause License; see `LICENSE` and `PROVENANCE.md` for scope and clean-room notes.
 
 ## Use a release package (no Visual Studio needed)
 
@@ -13,6 +13,8 @@ Download `RedemptionRecomp-GUI-win-amd64.zip` from the [Releases page](https://g
 3. Select your game source: an extracted game folder that contains `default.xex`, or your Xbox 360 game `.iso` file. The GUI reads `default.xex` from the ISO.
 4. For Title Update 9, select a `default.xexp` file or the raw `tu00000001_00000000` title update package. The GUI reads `default.xexp` from the package. Leave this field empty to use `default.xexp` from a game folder or to compile without a title update.
 5. Pick **Release** (default) or **RelWithDebInfo**, then click **Test compilation**. The window shows the full codegen and build log.
+
+The launcher window has a Red Dead themed side bar and five pages: **Build**, **Game Files**, **Build Options**, **Log**, and **Help**. Use the mouse, or the keyboard: **Up**/**Down** change page, **Enter** starts the build, **Esc** goes back or closes the window, and **Ctrl+Enter** starts a build from any page. The **Log** page can copy or save the build log, and the **Help** page checks the bundled tools.
 
 The package includes CMake, Clang, Ninja, the ReXGlue SDK, the needed C++ and Windows SDK headers and libraries, and runtime DLLs. It does not include game files. The build goes into the `work` folder beside the executable, and the GUI copies the needed Microsoft runtime DLLs beside the compiled executable. The first build can take a few minutes.
 
@@ -84,9 +86,9 @@ Run the GUI after the tool setup:
 python tools\recomp_gui.py
 ```
 
-Select your extracted game folder (with `default.xex`) or your Xbox 360 game ISO. For Title Update 9, select a `default.xexp` file or the raw `tu00000001_00000000` package. Leave the title update field empty to use `default.xexp` from a game folder or to compile without a title update. Pick Release or RelWithDebInfo (see [Release or RelWithDebInfo?](#release-or-relwithdebinfo)), then click **Test compilation**.
+Select your extracted game folder (with `default.xex`) or your Xbox 360 game ISO. For Title Update 9, select a `default.xexp` file or the raw `tu00000001_00000000` package. Leave the title update field empty to use `default.xexp` from a game folder or to compile without a title update. On the **Game Files** page, you can also select an optional DLC folder that holds RDR1 DLC STFS packages, or one package file. Pick Release or RelWithDebInfo (see [Release or RelWithDebInfo?](#release-or-relwithdebinfo)), then click **Test compilation**.
 
-The GUI reads `default.xex` from the ISO and `default.xexp` from the raw package. It runs codegen and the CMake build in a separate work folder (`boot-test\logs\gui-build` by default), shows the log, and reports the result. It does not change `boot-test\assets` or the selected game and update files.
+The GUI reads `default.xex` from the ISO and `default.xexp` from the raw package. It runs codegen and the CMake build in a separate work folder (`boot-test\logs\gui-build` by default), shows the log, and reports the result. If a DLC folder is selected, the build also adds headers, manifests, and thumbnails for the DLC packages to the compiled game's `user` folder; the original STFS files stay where they are. It does not change `boot-test\assets` or the selected game, update, and DLC files.
 
 ### Build from source from the command line
 
@@ -106,11 +108,11 @@ On PowerShell, use `. .\tools\env.ps1` instead of `source tools/env.sh`. On Comm
 
 ## Build the release ZIP
 
-To build the release package yourself, run `python tools\build_gui_release.py`. It builds `dist/RedemptionRecomp-GUI-win-amd64.zip` with the frozen `RedemptionRecomp-GUI.exe`, the minimal Clang, Ninja, CMake, and ReXGlue SDK files, the project template, and a short usage README. It also bundles a small subset of the Microsoft C++ headers, Windows SDK headers and libraries, and redistributable runtime DLLs from the build machine, so the EXE can compile without Visual Studio installed. Users extract the ZIP, run the EXE, select their game folder or game ISO and optional `default.xexp` or raw `tu00000001_00000000` package, choose Release or RelWithDebInfo, and click **Test compilation**; the build goes into a `work` folder beside the EXE, and the runtime DLLs are copied beside the compiled executable. The build script needs Visual Studio Build Tools and the Windows SDK on the packaging machine to collect those files. Debug builds still need the developer Visual Studio setup. The ZIP is not tracked by Git.
+To build the release package yourself, run `python tools\build_gui_release.py`. It builds `dist/RedemptionRecomp-GUI-win-amd64.zip` with the frozen `RedemptionRecomp-GUI.exe`, the minimal Clang, Ninja, CMake, and ReXGlue SDK files, the project template, and a short usage README. It also bundles a small subset of the Microsoft C++ headers, Windows SDK headers and libraries, and redistributable runtime DLLs from the build machine, so the EXE can compile without Visual Studio installed. Users extract the ZIP, run the EXE, select their game folder or game ISO, optional `default.xexp` or raw `tu00000001_00000000` package, and optional DLC folder, choose Release or RelWithDebInfo, and click **Test compilation**; the build goes into a `work` folder beside the EXE, the runtime DLLs are copied beside the compiled executable, and any selected DLC metadata is added to its `user` folder. The build script needs Visual Studio Build Tools and the Windows SDK on the packaging machine to collect those files. Debug builds still need the developer Visual Studio setup. The ZIP is not tracked by Git.
 
 ## Xenos performance patch (optional)
 
-`patches/rexglue-sdk-0.16.1-rdr1-xenos-opt.patch` changes 26 files under ReXGlue 0.16.1 `src/gpu/xenos` (1,017 insertions, 68 deletions), including 5 new host-shader wrappers for direct full resolve. It adds render-target update, pipeline state and shader constant fast paths, state-register change tracking, vertex fetch and texture cache work reduction, shared memory upload improvements, and direct host full resolve for converting render-target resolves. It keeps CPU-written shared memory pages valid across frames (`gpu.xenos.clear_memory_page_state=false`, as in Xenia) and invalidates only the pages a CPU write touches (`gpu.xenos.exact_write_invalidation=true`). The stock ReXGlue 0.16.1 runtime DLLs still work; only `rexgpu-xenos-d3d12.dll` (or `rexgpu-xenos-d3d12rd.dll` for RelWithDebInfo) needs replacement.
+`patches/rexglue-sdk-0.16.1-rdr1-xenos-opt.patch` changes 27 files under ReXGlue 0.16.1 `src/gpu/xenos` (1,846 insertions, 78 deletions), including 5 new host-shader wrappers for direct full resolve. It adds render-target update, pipeline state and shader constant fast paths, state-register change tracking, vertex fetch and texture cache work reduction, shared memory upload improvements, direct host full resolve for converting render-target resolves, and the optional HD textures option with texture dump (see below). It keeps CPU-written shared memory pages valid across frames (`gpu.xenos.clear_memory_page_state=false`, as in Xenia) and invalidates only the pages a CPU write touches (`gpu.xenos.exact_write_invalidation=true`). The stock ReXGlue 0.16.1 runtime DLLs still work; only `rexgpu-xenos-d3d12.dll` (or `rexgpu-xenos-d3d12rd.dll` for RelWithDebInfo) needs replacement.
 
 To build the patched DLL from a full ReXGlue v0.16.1 source checkout:
 
@@ -119,6 +121,38 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\build_xenos_patch.ps1 
 ```
 
 The SDK checkout must have all Git submodules initialized (`git -C <sdk> submodule update --init --recursive`). The helper applies the patch when needed, configures the SDK `win-amd64` preset, builds the `rexgpu-xenos-d3d12` target, and copies the DLL into `boot-test\out\build\win-amd64\Release\`. Add `-Config RelWithDebInfo` for the RelWithDebInfo build, `-TargetDir` for another output folder, or `-CheckOnly` to check the source, patch, submodules, and tools without building. It does not modify `tools\rexglue-sdk`. The helper was verified end to end against a full ReXGlue v0.16.1 checkout with all submodules for Release and RelWithDebInfo. The helper-built RelWithDebInfo DLL passed the 300 s town test with the same scene check and identical normalized log output as the earlier patched DLL; mean FPS varied with the town view (section 6.14 of `boot-test/RESULTS.md`).
+
+## HD textures (optional)
+
+The patched Xenos module has an optional HD texture option. It is off by default. With the option off, the game does not read any HD texture files and runs as before. The option needs the patched `rexgpu-xenos-d3d12.dll`; the stock DLL ignores it.
+
+To turn it on for one run, use `--gpu.xenos.hd_textures=true` on the command line, or set `gpu.xenos.hd_textures` in the F4 settings overlay, or tick **HD textures (optional)** in the **Textures** tab of the F5 mod menu.
+
+Replacement files are `<16 hex digits>.dds` files in the `textures/hd` folder beside the game EXE. Change the folder with `--gpu.xenos.hd_textures_path=<folder>`. A replacement is used only when all of these are true:
+
+- The file format is the same as the title texture format: `R8G8B8A8_UNORM`, `BC1_UNORM`, `BC2_UNORM`, or `BC3_UNORM`.
+- The DDS is 2D with power-of-two width and height, and at least one side is larger than the title texture.
+- The file name is the texture hash (see the texture dump below).
+
+Other textures keep the title texture.
+
+To find texture hashes and the original images, turn on the texture dump: start the game with `--gpu.xenos.hd_textures_dump=true` (or set `gpu.xenos.hd_textures_dump` in the F4 overlay, or tick **Dump title textures (optional)** in the F5 mod menu **Textures** tab). The game then writes each replaceable title texture it loads as `<16 hex digits>.dds` in the `textures/dump` folder beside the EXE (`--gpu.xenos.hd_textures_dump_path=<folder>` changes it). The file name is the hash the HD option looks for. A dump file holds the top level image only, in the same format as the title texture, so an image editor can open it. The dump does not change how the game draws. A texture is dumped once per run, and existing files are not overwritten. To make a replacement, edit or upscale a dumped image and save it as a DDS with power-of-two size, larger at least in one side, in the same format as the dump. Then put it in `textures/hd` with the same file name. Textures that the GPU writes each frame, such as the two title screen resolve textures `2a8b6669df0cad12` and `18a9b5605816abab`, are skipped by both the dump and the HD loader. They are not dumped and cannot be replaced, so a static HD file cannot recreate the title-art overlay in town (sections 6.30 and 6.31 of `boot-test/RESULTS.md`).
+
+The F5 mod menu toggles and the F4 settings overlay apply to textures that load after the change. Boot and title screen textures are loaded at boot, so restart the game to replace or dump them. The F5 mod menu **Textures** tab shows both states, both folder paths, and whether the folders exist.
+
+The option was tested on the boot screen, loading screens and in town gameplay (see `boot-test/RESULTS.md` sections 6.21 to 6.26 and 6.30). BC2 files and replacement files with mip chains work; town visual checks showed a replaced BC2 HUD blip and a 12-mip BC1 ground texture change from magenta at the top level to teal in the lower mips on screen. Section 6.26 adds 24 loading screen artworks at 2048x1024 with 12 mips. Section 6.28 adds 12 Undead Nightmare DLC loading screen artworks in the same 2048x1024, 12-mip BC1 layout; they keep their yellow-green color. Undead Nightmare rotates a larger set of loading artworks, so more DLC artworks remain to be added. The title screen keeps its original resolution: the two title screen textures `2a8b6669df0cad12` and `18a9b5605816abab` are rendered by the game each frame, so the HD loader and dump skip them and the HD set does not include them (sections 6.30 and 6.31).
+
+## Downloadable content
+
+ReXGlue loads RDR1 marketplace content from the `user` folder beside the game EXE. Each package is a folder under `user/0000000000000000/5454082B/00000002/<package id>/` that holds the STFS package file and `__thumbnail.png`. The headers and `.package.toml` manifests are under `user/0000000000000000/5454082B/Headers/00000002/`.
+
+The Release build has all nine RDR1 packages installed this way: Golden Guns Weapon Pack, Hunting & Trading Outfit Pack, Legends and Killers Pack, Liars and Cheats Pack, Myths and Mavericks Bonus Pack, Outlaws To The End Co-Op Pack, The Deadly Assassin Outfit, The War Horse, and Undead Nightmare. Start the game with TU9, open Single Player, move down to Undead Nightmare on the game select screen, and press A. See `boot-test/RESULTS.md` section 6.27 and section 6.29 for DLC selection and checks of the other packages.
+
+The launcher GUI on its **Game Files** page has a DLC folder field and a checklist of the found packages. Tick only the packages you want and click **Test compilation**. The build writes the headers, manifests, and thumbnails for the ticked packages to the compiled game's `user` folder and removes old DLC entries there. Unticked packages are not installed. The manifests point to the original STFS files in the folder you selected, so keep those files where they are. For the CLI, pass one or more `--dlc-select NAME_OR_ID` options to `tools/recomp_gui.py --cli`; repeat the option or separate names with commas. Use a package display name, a unique part of a name, or a package ID. If you omit `--dlc-select`, all found packages are installed. `--dlc-select` needs `--dlc-dir`. The DLC folder and selection are checked before the build starts, so a missing or ambiguous selection fails before the compile runs.
+
+## Mod menu
+
+Press **F5** to open or close the mod menu. It has tabs for Money, Stats, Weapons, Horses, Textures, and System. The Money tab reads the player's current money, sets preset amounts ($1,000, $10,000, $100,000), and sets a custom amount from $0 to $999,999. The game must have the player actor loaded before an action can run. The Textures tab controls the HD textures and texture dump options described above.
 
 ## Run
 

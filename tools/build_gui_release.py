@@ -87,7 +87,12 @@ How to use
 4. For Title Update 9, select its default.xexp file or the raw
    tu00000001_00000000 package. Leave the field empty to use default.xexp from
    the game folder, or to compile without a title update.
-5. Pick "Release" (default) or "RelWithDebInfo", then click "Test compilation".
+5. Optional: on the "Game Files" page, select a folder with RDR1 DLC STFS
+   packages, or one package file. A checklist shows the found packages; tick
+   only the ones you want, or use "All" or "None". The build adds their
+   headers, manifests, and thumbnails to the compiled game's user folder and
+   removes old DLC entries there. The original files stay where they are.
+6. Pick "Release" (default) or "RelWithDebInfo", then click "Test compilation".
    The window shows the full codegen and build log.
 
 Release or RelWithDebInfo?
