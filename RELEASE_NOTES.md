@@ -2,16 +2,19 @@
 
 Release date: January 2, 2027
 
-This is a stable source release of RedemptionRecomp for ReXGlue 0.16.1 with
-Title Update 9 (TU9), not a complete game port. No game files are included.
-You must supply your own legally obtained Xbox 360 disc and TU9 package.
+This is a stable release of RedemptionRecomp with the portable Windows GUI
+compilation package. It is a boot and play test for ReXGlue 0.16.1 with Title
+Update 9 (TU9), not a complete game port. No game files are included. You must
+supply your own legally obtained Xbox 360 disc and TU9 package.
 
 ## Download
 
-No new portable Windows GUI ZIP was built for v1.1.1. The v1.1.0 ZIP does
-not include the v1.1.1 Display options or the FPS unlock fix. Build from
-source as described in `README.md`, or run `tools\play.ps1` for the tested
-Release TU9 launch.
+- `RedemptionRecomp-GUI-win-amd64.zip`
+- Size: 180,688,053 bytes (172.3 MB), 8,512 files
+- SHA-256: `44b6724bab58a859ff7f8b68985c9da24918af6c2cd45cfc23e38960a845ed84`
+
+Extract the ZIP to a writable folder and run `RedemptionRecomp-GUI.exe`.
+No Visual Studio installation is needed.
 
 ## What's new in v1.1.1
 
@@ -103,10 +106,10 @@ Release TU9 launch.
 
 ## Inherited v1.0.1 and v1.0.0 features
 
-- The v1.1.0 GUI ZIP bundles Clang 23.1.7, Ninja 1.13.2, CMake 4.5.1, and
-  ReXGlue SDK 0.16.1, plus the MSVC C++ headers, Windows SDK headers and
-  libraries, and Microsoft runtime DLLs needed to compile the project without
-  Visual Studio.
+- The GUI ZIP bundles Clang 23.1.7, Ninja 1.13.2, CMake 4.5.1, and ReXGlue
+  SDK 0.16.1, plus the MSVC C++ headers, Windows SDK headers and libraries,
+  and Microsoft runtime DLLs needed to compile the project without Visual
+  Studio.
 - `RedemptionRecomp-GUI.exe` has a five-page Red Dead themed window with
   keyboard navigation, a build log with copy and save buttons, and a setup
   check page.
@@ -116,14 +119,19 @@ Release TU9 launch.
 
 ## Validation
 
-The v1.1.1 rows cover the fresh source Release build. The remaining rows are
-the unchanged v1.1.0 GUI package checks; no new GUI ZIP was built for v1.1.1.
+The v1.1.1 rows cover the fresh source Release build and the v1.1.1 GUI
+package. The remaining rows are inherited v1.1.0 checks and package results.
 
 | Check | Result |
 | :--- | :--- |
 | FPS unlock hook review and rebuild (v1.1.1) | Confirmed `sub_823ACEB8` and `sub_82C34E40` tail-call `sub_823C5768` and keep `ctx.lr = 0x82356C04`; only the frame-limiter sleep call is skipped. Fresh Release build exited 0 (`RedemptionRecomp.exe` 61,669,376 bytes, SHA-256 `19de49589ba4844afc70d989efcc54cc9d013c7fe828d3a5c08ed2fc612cf853`); patched Xenos DLL restored (3,343,872 bytes, SHA-256 `f56509a929f00b4f5fef0d971f5bf11c2c4bbf8f3b2a0a76f351cd742d6f6ffc`) |
 | Cap-0 town run (v1.1.1) | Release TU9 town, VSync off, FPS unlock on, cap 0, F5 closed: 120 one-second RTSS samples mean 99.30 FPS (median 98.43, min 95.47, max 107.28); final 1,024-frame ring mean 97.55 FPS, p99 frame time 11.45 ms, max 14.02 ms; 0 error lines; WM_CLOSE exit code 0 |
 | Cap entry and live toggle (v1.1.1) | Typed `90` and applied: field/host cap 90, log and config saved 90.0, 11 samples mean 89.97 FPS (range 89.57-90.64; 90 frames/s). Toggled unlock off/on: status, log, and config updated each way. Typed `80` and applied: field/host cap 80, log and config saved 80.0, 10 samples mean 80.05 FPS (range 79.72-80.79; 80 frames/s). F5 closed and reopened cleanly; 0 error lines; synthetic mouse and key input, physical keyboard not checked |
+| Release ZIP integrity (v1.1.1 package) | `testzip()` returned no error; 8,512 files; 180,688,053 bytes; SHA-256 `44b6724bab58a859ff7f8b68985c9da24918af6c2cd45cfc23e38960a845ed84` |
+| Extracted package check (v1.1.1 package) | Frozen `RedemptionRecomp-GUI.exe --check` exited 0 and found the bundled tools, template, CMake, and portable sysroot; extracted `template/src/mod_menu.cpp`, `mod_menu.h`, `RedemptionRecomp_hooks.cpp`, and `main.cpp` matched the source hashes; `README.txt` described the Display tab and Unlock FPS limit |
+| Packaged GUI Release compile (v1.1.1 package) | Extracted frozen GUI `--cli` compiled the template in Release from the extracted game folder and TU9 `default.xexp` with `--dlc-dir D:/RDR1 DLCs --dlc-select "Golden Guns, The War Horse"`: exit 0; compiled `mod_menu.cpp`; built `RedemptionRecomp.exe` (61,669,888 bytes, SHA-256 `6e6298baa0cba2eacab4834c9a3b928726a71dbc4ae5b6f80951f8baa7aa413d`); built `user` folder held 2 selected DLC package folders, 2 headers, 2 manifests, and 2 thumbnails; manifests pointed to the original STFS paths in `D:/RDR1 DLCs` |
+| Packaged fail-fast check (v1.1.1 package) | Frozen GUI exited 1 for `--dlc-select "War Horse"` without `--dlc-dir`, printed `Compilation test failed: DLC selection needs a DLC folder or package.`, and did not create the work folder |
+| Not checked for v1.1.1 package | The packaged compiled executable was not launched in town, and the GUI window was not viewed on screen; the runtime measurements in this file used the source Release build with the patched Release Xenos DLL |
 | Release ZIP integrity (v1.1.0 package) | `testzip()` returned no error; 8,505 files |
 | Extracted package check (v1.1.0 package) | Frozen `RedemptionRecomp-GUI.exe --check` exited 0 and found the bundled tools, template, CMake, and portable sysroot |
 | Dynamic texture dump check (v1.1.0) | Release TU9 run with HD and dump on and dummy HD files for `2a8b6669df0cad12` and `18a9b5605816abab`: 174 DDS files dumped; neither title hash dumped or replaced; 0 HD warnings and 0 error lines |
@@ -136,8 +144,10 @@ the unchanged v1.1.0 GUI package checks; no new GUI ZIP was built for v1.1.1.
 
 ## Notes and limits
 
-- No new portable GUI ZIP was built for v1.1.1; the v1.1.0 package does not
-  contain the Display tab or the FPS unlock fix.
+- The v1.1.1 GUI ZIP includes the Display tab and narrowed FPS unlock hook in
+  its project template and updated `README.txt`. The packaged compile was not
+  launched in town; the fresh runtime measurements used the source Release
+  build with the patched Release Xenos DLL.
 - The FPS unlock toggle is experimental and off by default. It can go above
   60 FPS only with VSync off. The host FPS cap applies on top of the game's
   rate; 0 means no host cap.

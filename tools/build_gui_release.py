@@ -94,10 +94,15 @@ How to use
    removes old DLC entries there. The original files stay where they are.
 6. Pick "Release" (default) or "RelWithDebInfo", then click "Test compilation".
    The window shows the full codegen and build log.
+7. In the game, press F5 to open the mod menu. The Display tab controls VSync,
+   the experimental Unlock FPS limit toggle (off by default), and a host FPS
+   cap (0 means no cap). The unlock option can go above 60 FPS only with VSync
+   off. Changes save to RedemptionRecomp.toml beside the executable.
 
 Release or RelWithDebInfo?
 --------------------------
-Both choices build the same source code, optimizations, and 60 FPS hook.
+Both choices build the same source code, optimizations, 60 FPS hook, and F5
+Display options.
 
 - Release is for normal use and play. It writes smaller files without debug
   information. ReXGlue leaves out performance counters in this build, so the
