@@ -1,4 +1,4 @@
-# RedemptionRecomp v1.1.1
+# RedemptionRecomp v1.1.2
 
 Release date: January 2, 2027
 
@@ -16,7 +16,17 @@ supply your own legally obtained Xbox 360 disc and TU9 package.
 Extract the ZIP to a writable folder and run `RedemptionRecomp-GUI.exe`.
 No Visual Studio installation is needed.
 
-## What's new in v1.1.1
+## What's new in v1.1.2
+
+- **Patched Xenos modules in the GUI ZIP.** The rebuilt package includes the
+  patched Release and RelWithDebInfo Xenos graphics modules
+  (`rexgpu-xenos-d3d12.dll` and `rexgpu-xenos-d3d12rd.dll`). Every Release or
+  RelWithDebInfo build from the ZIP copies the matching patched module beside
+  the compiled executable, so the Xenos performance fixes, optional HD
+  textures, texture dump, and dynamic texture skip work without an extra
+  patch step. The package `README.txt` now covers the HD texture steps.
+
+## Inherited v1.1.1 features
 
 - **F5 Display tab.** The mod menu now has a **Display** tab with `VSync`, an
   experimental **Unlock FPS limit** toggle (off by default), and a host
@@ -45,13 +55,6 @@ No Visual Studio installation is needed.
   normally; WM_CLOSE exited with code 0 and no error lines. Checks used
   synthetic mouse and key input; a physical keyboard was not checked. See
   `boot-test/RESULTS.md` sections 6.35-6.37.
-- **Patched Xenos modules in the GUI ZIP.** The package now includes the
-  patched Release and RelWithDebInfo Xenos graphics modules
-  (`rexgpu-xenos-d3d12.dll` and `rexgpu-xenos-d3d12rd.dll`). Every Release or
-  RelWithDebInfo build from the ZIP copies the matching patched module beside
-  the compiled executable, so the Xenos performance fixes, optional HD
-  textures, texture dump, and dynamic texture skip work without an extra
-  patch step. The package `README.txt` now covers the HD texture steps.
 - **Updated docs.** `README.md`, `PROVENANCE.md`, and `boot-test/RESULTS.md`
   describe the Display tab, the narrowed unlock hook, the rebuild hashes,
   and the new measurements.
@@ -126,22 +129,24 @@ No Visual Studio installation is needed.
 
 ## Validation
 
-The v1.1.1 rows cover the fresh source Release build and the v1.1.1 GUI
-package. The remaining rows are inherited v1.1.0 checks and package results.
+The v1.1.2 rows cover the rebuilt GUI package and its packaged compiles.
+The v1.1.1 rows cover the fresh source Release build and the earlier
+v1.1.1 package checks. The remaining rows are inherited v1.1.0 checks and
+package results.
 
 | Check | Result |
 | :--- | :--- |
 | FPS unlock hook review and rebuild (v1.1.1) | Confirmed `sub_823ACEB8` and `sub_82C34E40` tail-call `sub_823C5768` and keep `ctx.lr = 0x82356C04`; only the frame-limiter sleep call is skipped. Fresh Release build exited 0 (`RedemptionRecomp.exe` 61,669,376 bytes, SHA-256 `19de49589ba4844afc70d989efcc54cc9d013c7fe828d3a5c08ed2fc612cf853`); patched Xenos DLL restored (3,343,872 bytes, SHA-256 `f56509a929f00b4f5fef0d971f5bf11c2c4bbf8f3b2a0a76f351cd742d6f6ffc`) |
 | Cap-0 town run (v1.1.1) | Release TU9 town, VSync off, FPS unlock on, cap 0, F5 closed: 120 one-second RTSS samples mean 99.30 FPS (median 98.43, min 95.47, max 107.28); final 1,024-frame ring mean 97.55 FPS, p99 frame time 11.45 ms, max 14.02 ms; 0 error lines; WM_CLOSE exit code 0 |
 | Cap entry and live toggle (v1.1.1) | Typed `90` and applied: field/host cap 90, log and config saved 90.0, 11 samples mean 89.97 FPS (range 89.57-90.64; 90 frames/s). Toggled unlock off/on: status, log, and config updated each way. Typed `80` and applied: field/host cap 80, log and config saved 80.0, 10 samples mean 80.05 FPS (range 79.72-80.79; 80 frames/s). F5 closed and reopened cleanly; 0 error lines; synthetic mouse and key input, physical keyboard not checked |
-| Release ZIP integrity (v1.1.1 package) | `testzip()` returned no error; 8,512 files; 180,762,168 bytes; SHA-256 `9d06ad9979e921447894abfbdb56c6551ee18c4b727dc796aa13d8af559f36b8` |
-| Bundled Xenos modules (v1.1.1 package) | ZIP entries `tools/rexglue-sdk/win-amd64/bin/rexgpu-xenos-d3d12.dll` (3,343,872 bytes, SHA-256 `f56509a929f00b4f5fef0d971f5bf11c2c4bbf8f3b2a0a76f351cd742d6f6ffc`) and `rexgpu-xenos-d3d12rd.dll` (3,685,376 bytes, SHA-256 `91731f87072acc1b5a0e98dc23fe5e74aa44b69cbfa2baf1e543e2f1c24f41db`) matched the patched modules and contain the HD textures option; the RelWithDebInfo module was rebuilt with `tools/build_xenos_patch.ps1` from the patched ReXGlue source tree |
-| Extracted package check (v1.1.1 package) | Frozen `RedemptionRecomp-GUI.exe --check` exited 0 and found the bundled tools, template, CMake, and portable sysroot; extracted `template/src/mod_menu.cpp`, `mod_menu.h`, `RedemptionRecomp_hooks.cpp`, and `main.cpp` matched the source hashes; `README.txt` described the Display tab, Unlock FPS limit, bundled patched Xenos modules, and HD texture steps |
-| Packaged GUI Release compile (v1.1.1 package) | Extracted frozen GUI `--cli` compiled the template in Release from the extracted game folder and TU9 `default.xexp`: exit 0; built `RedemptionRecomp.exe` (61,669,888 bytes, SHA-256 `32a5cf88df345529195f308f321e3b75d05c01acb171f5f3ad31f0e5576347ab`); the Runtime folder held the patched `rexgpu-xenos-d3d12.dll` (SHA-256 `f56509a929f00b4f5fef0d971f5bf11c2c4bbf8f3b2a0a76f351cd742d6f6ffc`) |
-| Packaged GUI RelWithDebInfo compile (v1.1.1 package) | Extracted frozen GUI `--cli` compiled the template in RelWithDebInfo from the extracted game folder and TU9 `default.xexp`: exit 0; built `RedemptionRecomp.exe` (70,582,784 bytes, SHA-256 `e365fe9ed6975d9bf144d0e45793ed90b1a18f0e1238a5a34c693b654b0044a3`); the RelWithDebInfo folder held the patched `rexgpu-xenos-d3d12rd.dll` (SHA-256 `91731f87072acc1b5a0e98dc23fe5e74aa44b69cbfa2baf1e543e2f1c24f41db`) |
+| Release ZIP integrity (v1.1.2 package) | `testzip()` returned no error; 8,512 files; 180,762,168 bytes; SHA-256 `9d06ad9979e921447894abfbdb56c6551ee18c4b727dc796aa13d8af559f36b8` |
+| Bundled Xenos modules (v1.1.2 package) | ZIP entries `tools/rexglue-sdk/win-amd64/bin/rexgpu-xenos-d3d12.dll` (3,343,872 bytes, SHA-256 `f56509a929f00b4f5fef0d971f5bf11c2c4bbf8f3b2a0a76f351cd742d6f6ffc`) and `rexgpu-xenos-d3d12rd.dll` (3,685,376 bytes, SHA-256 `91731f87072acc1b5a0e98dc23fe5e74aa44b69cbfa2baf1e543e2f1c24f41db`) matched the patched modules and contain the HD textures option; the RelWithDebInfo module was rebuilt with `tools/build_xenos_patch.ps1` from the patched ReXGlue source tree |
+| Extracted package check (v1.1.2 package) | Frozen `RedemptionRecomp-GUI.exe --check` exited 0 and found the bundled tools, template, CMake, and portable sysroot; extracted `template/src/mod_menu.cpp`, `mod_menu.h`, `RedemptionRecomp_hooks.cpp`, and `main.cpp` matched the source hashes; `README.txt` described the Display tab, Unlock FPS limit, bundled patched Xenos modules, and HD texture steps |
+| Packaged GUI Release compile (v1.1.2 package) | Extracted frozen GUI `--cli` compiled the template in Release from the extracted game folder and TU9 `default.xexp`: exit 0; built `RedemptionRecomp.exe` (61,669,888 bytes, SHA-256 `32a5cf88df345529195f308f321e3b75d05c01acb171f5f3ad31f0e5576347ab`); the Runtime folder held the patched `rexgpu-xenos-d3d12.dll` (SHA-256 `f56509a929f00b4f5fef0d971f5bf11c2c4bbf8f3b2a0a76f351cd742d6f6ffc`) |
+| Packaged GUI RelWithDebInfo compile (v1.1.2 package) | Extracted frozen GUI `--cli` compiled the template in RelWithDebInfo from the extracted game folder and TU9 `default.xexp`: exit 0; built `RedemptionRecomp.exe` (70,582,784 bytes, SHA-256 `e365fe9ed6975d9bf144d0e45793ed90b1a18f0e1238a5a34c693b654b0044a3`); the RelWithDebInfo folder held the patched `rexgpu-xenos-d3d12rd.dll` (SHA-256 `91731f87072acc1b5a0e98dc23fe5e74aa44b69cbfa2baf1e543e2f1c24f41db`) |
 | Packaged GUI DLC compile (earlier v1.1.1 package) | Extracted frozen GUI `--cli` compiled in Release from the extracted game folder and TU9 `default.xexp` with `--dlc-dir D:/RDR1 DLCs --dlc-select "Golden Guns, The War Horse"`: exit 0; compiled `mod_menu.cpp`; built `user` folder held 2 selected DLC package folders, 2 headers, 2 manifests, and 2 thumbnails; manifests pointed to the original STFS paths in `D:/RDR1 DLCs` |
 | Packaged fail-fast check (v1.1.1 package) | Frozen GUI exited 1 for `--dlc-select "War Horse"` without `--dlc-dir`, printed `Compilation test failed: DLC selection needs a DLC folder or package.`, and did not create the work folder |
-| Not checked for v1.1.1 package | The packaged compiled executable was not launched in town, and the GUI window was not viewed on screen; the runtime measurements in this file used the source Release build with the patched Release Xenos DLL |
+| Not checked for v1.1.2 package | The packaged compiled executable was not launched in town, and the GUI window was not viewed on screen; the runtime measurements in this file used the source Release build with the patched Release Xenos DLL |
 | Release ZIP integrity (v1.1.0 package) | `testzip()` returned no error; 8,505 files |
 | Extracted package check (v1.1.0 package) | Frozen `RedemptionRecomp-GUI.exe --check` exited 0 and found the bundled tools, template, CMake, and portable sysroot |
 | Dynamic texture dump check (v1.1.0) | Release TU9 run with HD and dump on and dummy HD files for `2a8b6669df0cad12` and `18a9b5605816abab`: 174 DDS files dumped; neither title hash dumped or replaced; 0 HD warnings and 0 error lines |
@@ -154,10 +159,11 @@ package. The remaining rows are inherited v1.1.0 checks and package results.
 
 ## Notes and limits
 
-- The v1.1.1 GUI ZIP includes the Display tab and narrowed FPS unlock hook in
-  its project template and updated `README.txt`. The packaged compile was not
-  launched in town; the fresh runtime measurements used the source Release
-  build with the patched Release Xenos DLL.
+- The v1.1.2 GUI ZIP includes the Display tab, narrowed FPS unlock hook, and
+  patched Release and RelWithDebInfo Xenos modules in its project template and
+  updated `README.txt`. The packaged compile was not launched in town; the
+  fresh runtime measurements used the source Release build with the patched
+  Release Xenos DLL.
 - The FPS unlock toggle is experimental and off by default. It can go above
   60 FPS only with VSync off. The host FPS cap applies on top of the game's
   rate; 0 means no host cap.

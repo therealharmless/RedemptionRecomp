@@ -529,8 +529,10 @@ out/build/win-amd64/Debug/RedemptionRecomp.exe --title.game_root=assets --runtim
 - Not checked for this package: the newly compiled packaged executable was not launched in town, and the GUI window was not viewed on screen. The runtime checks in sections 6.36 and 6.37 used the source Release build with the patched Release Xenos DLL.
 - Cleanup: removed the extracted package, packaged work folder, logs, and temporary files after the checks; kept `dist/RedemptionRecomp-GUI-win-amd64.zip`, the 9 Release DLC entries, 36 HD files, and the existing saves. The release note and helper changes were committed after these checks.
 
-### 6.39 v1.1.1 package patched Xenos modules (January 2, 2027)
+### 6.39 v1.1.2 package patched Xenos modules (January 2, 2027)
 
+- Release version: v1.1.2. The rebuilt ZIP replaces the v1.1.1 package and
+  includes the patched Xenos modules.
 - RelWithDebInfo module: rebuilt `rexgpu-xenos-d3d12rd.dll` from the patched `boot-test/logs/rexglue-src` source tree with `tools/build_xenos_patch.ps1 -SdkSource boot-test/logs/rexglue-src -Config RelWithDebInfo`: exit 0; installed `boot-test/out/build/win-amd64/RelWithDebInfo/rexgpu-xenos-d3d12rd.dll` (3,685,376 bytes, SHA-256 `91731f87072acc1b5a0e98dc23fe5e74aa44b69cbfa2baf1e543e2f1c24f41db`); the module contains `hd_textures`. The Release module was the existing patched `boot-test/out/build/win-amd64/Release/rexgpu-xenos-d3d12.dll` (3,343,872 bytes, SHA-256 `f56509a929f00b4f5fef0d971f5bf11c2c4bbf8f3b2a0a76f351cd742d6f6ffc`).
 - Builder: `tools/build_gui_release.py` now replaces both staged stock Xenos modules with the patched modules, rejects stock modules or modules without the HD textures option, accepts `--xenos-release-dll` and `--xenos-relwithdebinfo-dll`, and its `README.txt` describes the bundled patched modules and HD texture steps.
 - Rebuilt `dist/RedemptionRecomp-GUI-win-amd64.zip`: 180,762,168 bytes (172.4 MB), 8,512 files, SHA-256 `9d06ad9979e921447894abfbdb56c6551ee18c4b727dc796aa13d8af559f36b8`; `testzip()` returned no error. ZIP entries `tools/rexglue-sdk/win-amd64/bin/rexgpu-xenos-d3d12.dll` (SHA-256 `f56509a9...`) and `rexgpu-xenos-d3d12rd.dll` (SHA-256 `91731f87...`) matched the patched modules; `README.txt` included the patched module and HD texture text.
