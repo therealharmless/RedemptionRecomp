@@ -52,10 +52,13 @@ rdr2_layer1.rpf
 - Size: 7,081,984 bytes.
 - SHA-256: `498ac52d10a64ba4bbdd99246301bc0037240fd98c19265de0e32bf54bbb7105`.
 - Matches the official Digiex TU9 download (`RedDeadRedemption_TU9.zip`) byte-for-byte.
-- Extracted to `title-update/tu9/`:
+- Published package contents:
   - `default.xexp`: 4,376,576 bytes, SHA-256 `5db35c28cb85990f3679bc5cda93955cc1253b8d90beb6e3cdae9ea68f92ce9f`. Installed at `assets/default.xexp`.
   - `dlcpatch0_xenon.rpf`: 1,079,296 bytes, SHA-256 `dbd1c594ad4b930719338750a8ec5c98e9a968c04e1800d2c964204de19837fe`.
-  - `patch0_xenon.rpf`: 26,200 bytes, SHA-256 `d05a997b372a9a83f6f85974394d81dd95b6e48c24d42cb5dfe4b7c6797323e3`.
+  - `patch0_xenon.rpf`: 26,200 bytes, SHA-256 `d05a997b372a9a83f6f85974394d81dd95b6e48c24d42cb5dfe4b7c6797323e3` (defective; see the anomaly below).
+- Repaired `title-update/tu9/` folder:
+  - `default.xexp` and `dlcpatch0_xenon.rpf` from the main package.
+  - `patch0_xenon.rpf` from the sister `2EA6AF6D` package: 1,523,712 bytes, valid RPF6, SHA-256 `238f252f7ca10f0b998fcaa393cf4dacfb22ee87a29dcdab29967cbbdcb2426d`.
 - `patch0_xenon.rpf` anomaly:
   - The file starts `85 43 53 52 00 00 00 02 80 00 00 00 80 00 00 15` (RSC-style, not `RPF6`).
   - Its STFS chain is blocks 1334..1340 (7 blocks), and its STFS block SHA-1 hashes match the block data.
@@ -73,15 +76,15 @@ rdr2_layer1.rpf
 - Its `patch0_xenon.rpf` is 1,523,712 bytes, valid `RPF6` (`52 50 46 36 ...`), STFS chain blocks 1334..1705 (372 blocks), SHA-256 `238f252f7ca10f0b998fcaa393cf4dacfb22ee87a29dcdab29967cbbdcb2426d`.
 - Its blocks 1341..1705 (365 blocks) are byte-identical to the orphan allocated blocks 1341..1705 of the `2AAB34E2` package. Its first 7 blocks (1334..1340) hold the RPF6 header and directory, which are missing from the `2AAB34E2` payload.
 
-### Working update folder (`title-update/tu9-altpatch/`)
+### Repaired update folders (`title-update/tu9/` and `title-update/tu9-altpatch/`)
 
-Used because the main package's `patch0_xenon.rpf` fails the TU9 RPF6 check:
+Used because the main package's `patch0_xenon.rpf` fails the TU9 RPF6 check. Both folders now hold the same repaired files:
 
 - `default.xexp` from the main `2AAB34E2` package (SHA-256 `5db35c28...`).
 - `dlcpatch0_xenon.rpf` from the main `2AAB34E2` package (SHA-256 `dbd1c594...`; identical in both TU9 packages).
 - `patch0_xenon.rpf` from the `2EA6AF6D` package (1,523,712 bytes, SHA-256 `238f252f...`).
 
-ReXGlue mounts this folder as `update:` when launched with `--title.update_root=title-update/tu9-altpatch`. Xenia testing confirmed that the published `2AAB34E2` `patch0_xenon.rpf` is a packaging defect and that this `2EA6AF6D` RPF6 archive is the correct replacement: it supplies the missing RPF6 header and the same archive tail already allocated in the `2AAB34E2` package. Using this folder is safe for the boot test.
+`tools/prepare_tu9.py` writes the same repaired files to both folders. `tu9-altpatch/` is the compatibility path used by `tools/play.ps1` and the test scripts. ReXGlue mounts either folder as `update:` when launched with `--title.update_root=title-update/tu9` or `--title.update_root=title-update/tu9-altpatch`. Xenia testing confirmed that the published `2AAB34E2` `patch0_xenon.rpf` is a packaging defect and that this `2EA6AF6D` RPF6 archive is the correct replacement: it supplies the missing RPF6 header and the same archive tail already allocated in the `2AAB34E2` package. Using these folders is safe for the boot test.
 
 ## Project settings
 

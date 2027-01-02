@@ -3,12 +3,14 @@
 
 This script reads the two STFS title update packages that the user supplies.
 It does not download game data. It checks the known hashes, extracts the
-files, and builds the repaired update folder:
+files, and builds the repaired update folders:
 
   default.xexp and dlcpatch0_xenon.rpf from the main 2AAB34E2 package
   patch0_xenon.rpf from the sister 2EA6AF6D package
 
-Use --check-only to print the result without writing files.
+The published main patch0_xenon.rpf is defective, so both output folders use
+the valid RPF6 archive from the sister package. Use --check-only to print the
+result without writing files.
 """
 
 from __future__ import annotations
@@ -28,8 +30,8 @@ MAIN_FILES = {
     "dlcpatch0_xenon.rpf": (1_079_296, "dbd1c594ad4b930719338750a8ec5c98e9a968c04e1800d2c964204de19837fe"),
     "patch0_xenon.rpf": (26_200, "d05a997b372a9a83f6f85974394d81dd95b6e48c24d42cb5dfe4b7c6797323e3"),
 }
-ALT_PATCH0_SHA256 = "238f252f7ca10f0b998fcaa393cf4dacfb22ee87a29dcdab29967cbbdcb2426d"
-ALT_PATCH0_SIZE = 1_523_712
+REPAIRED_PATCH0_SHA256 = "238f252f7ca10f0b998fcaa393cf4dacfb22ee87a29dcdab29967cbbdcb2426d"
+REPAIRED_PATCH0_SIZE = 1_523_712
 PATCH0_START_BLOCK = 1334
 PATCH0_TAIL_START_BLOCK = 1341
 PATCH0_TAIL_BLOCK_COUNT = 365
@@ -346,10 +348,18 @@ def prepare(
 
     alt_patch_entry = alt_pkg.entry("patch0_xenon.rpf")
     alt_patch = alt_pkg.read_entry(alt_patch_entry)
-    verify_checksum("Alt patch0_xenon.rpf", alt_patch, ALT_PATCH0_SIZE, ALT_PATCH0_SHA256)
+    verify_checksum(
+        "Sister patch0_xenon.rpf",
+        alt_patch,
+        REPAIRED_PATCH0_SIZE,
+        REPAIRED_PATCH0_SHA256,
+    )
     if not alt_patch.startswith(b"RPF6"):
-        raise Tu9Error("Alt patch0_xenon.rpf does not have an RPF6 header")
-    print(f"  Alt patch0_xenon.rpf: {ALT_PATCH0_SIZE} bytes, RPF6 header, SHA-256 OK")
+        raise Tu9Error("Sister patch0_xenon.rpf does not have an RPF6 header")
+    print(
+        f"  Sister patch0_xenon.rpf: {REPAIRED_PATCH0_SIZE} bytes, "
+        "RPF6 header, SHA-256 OK"
+    )
 
     main_patch_entry = main_pkg.entry("patch0_xenon.rpf")
     if main_patch_entry.start_block != PATCH0_START_BLOCK or main_patch_entry.valid_blocks != 7:
@@ -376,7 +386,7 @@ def prepare(
         f"({PATCH0_TAIL_START_BLOCK}..{PATCH0_TAIL_START_BLOCK + PATCH0_TAIL_BLOCK_COUNT - 1}) "
         "match between packages"
     )
-    print("Conclusion: main patch0_xenon.rpf is the known packaging defect; alt RPF6 replaces it.")
+    print("Conclusion: main patch0_xenon.rpf is the known packaging defect; the sister RPF6 replaces it.")
 
     if check_only:
         print("Check only: no files were written.")
@@ -387,24 +397,17 @@ def prepare(
     tu9_dir.mkdir(parents=True, exist_ok=True)
     alt_dir.mkdir(parents=True, exist_ok=True)
 
-    plain_files = {
-        "default.xexp": main_data["default.xexp"],
-        "dlcpatch0_xenon.rpf": main_data["dlcpatch0_xenon.rpf"],
-        "patch0_xenon.rpf": main_data["patch0_xenon.rpf"],
-    }
-    for name, data in plain_files.items():
-        (tu9_dir / name).write_bytes(data)
-
-    alt_files = {
+    repaired_files = {
         "default.xexp": main_data["default.xexp"],
         "dlcpatch0_xenon.rpf": main_data["dlcpatch0_xenon.rpf"],
         "patch0_xenon.rpf": alt_patch,
     }
-    for name, data in alt_files.items():
+    for name, data in repaired_files.items():
+        (tu9_dir / name).write_bytes(data)
         (alt_dir / name).write_bytes(data)
 
-    print(f"Wrote {tu9_dir} (main package files, including the broken patch0)")
-    print(f"Wrote {alt_dir} (working folder with the alt patch0)")
+    print(f"Wrote {tu9_dir} (repaired update folder with the sister RPF6 patch0)")
+    print(f"Wrote {alt_dir} (compatibility copy of the repaired update folder)")
 
     if assets_dir is not None:
         assets_dir.mkdir(parents=True, exist_ok=True)
@@ -412,12 +415,20 @@ def prepare(
         target.write_bytes(main_data["default.xexp"])
         print(f"Installed {target} (SHA-256 {sha256(main_data['default.xexp'])})")
 
-    # Verify the written working folder.
-    for name, expected in alt_files.items():
-        written = (alt_dir / name).read_bytes()
-        if written != expected:
-            raise Tu9Error(f"Written file verification failed: {alt_dir / name}")
-    print("Written working folder verified.")
+    # Verify both written folders.
+    for out_dir in (tu9_dir, alt_dir):
+        for name, expected in repaired_files.items():
+            path = out_dir / name
+            written = path.read_bytes()
+            if written != expected:
+                raise Tu9Error(f"Written file verification failed: {path}")
+        if not (out_dir / "patch0_xenon.rpf").read_bytes().startswith(b"RPF6"):
+            raise Tu9Error(f"Repaired patch0_xenon.rpf lacks an RPF6 header: {out_dir}")
+    print(
+        "Written update folders verified: both have the repaired "
+        f"{REPAIRED_PATCH0_SIZE}-byte RPF6 patch0_xenon.rpf "
+        f"(SHA-256 {REPAIRED_PATCH0_SHA256})."
+    )
 
 
 def default_paths() -> tuple[Path, Path, Path, Path]:

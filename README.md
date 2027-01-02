@@ -43,12 +43,12 @@ For a manual command-line build, prepare these files:
 
 - Put the extracted base game files in `boot-test/assets/`, with `default.xex` at its root.
 - For TU9 (Title ID `5454082B`, Media ID `2AAB34E2`), copy `default.xexp` from `tu00000001_00000000` to `boot-test/assets/default.xexp`.
-- Create `boot-test/title-update/tu9-altpatch/` with:
+- Create `boot-test/title-update/tu9/` and the compatibility copy `boot-test/title-update/tu9-altpatch/` with:
   - `default.xexp` from the `2AAB34E2` package.
   - `dlcpatch0_xenon.rpf` from the `2AAB34E2` package.
   - `patch0_xenon.rpf` from the sister `2EA6AF6D` TU9 package.
 
-The `patch0_xenon.rpf` in the published `2AAB34E2` package is defective. See `boot-test/RESULTS.md` and `boot-test/INPUTS.md` for details. If you do not use TU9, omit `assets/default.xexp` and the `--title.update_root` option; ReXGlue also requires generated code from that unpatched executable. `tools/build_base_test.ps1` builds a separate base-test executable under the ignored `boot-test/logs/base-project` folder so the main TU9 build stays intact.
+The `patch0_xenon.rpf` in the published `2AAB34E2` package is defective. Do not use that 26,200-byte file. Both update folders need the valid RPF6 archive from the `2EA6AF6D` package. See `boot-test/RESULTS.md` and `boot-test/INPUTS.md` for details. If you do not use TU9, omit `assets/default.xexp` and the `--title.update_root` option; ReXGlue also requires generated code from that unpatched executable. `tools/build_base_test.ps1` builds a separate base-test executable under the ignored `boot-test/logs/base-project` folder so the main TU9 build stays intact.
 
 ## Requirements for source builds
 
@@ -74,7 +74,7 @@ After putting the two TU9 packages in `boot-test/title-update/tu00000001_0000000
 python tools/prepare_tu9.py
 ```
 
-The helper verifies both package hashes, checks the 365-block match between the defective main `patch0_xenon.rpf` tail and the sister package, writes `boot-test/title-update/tu9` and `boot-test/title-update/tu9-altpatch`, and copies `default.xexp` into `boot-test/assets/`. Add `--check-only` to verify without writing files. The manual steps above remain valid. The release GUI and repository GUI can read `default.xexp` directly from the raw `tu00000001_00000000` package; this helper is for the manual command-line setup and for the repaired `title-update/tu9-altpatch` folder used to run the game with TU9.
+The helper verifies both package hashes, checks the 365-block match between the defective main `patch0_xenon.rpf` tail and the sister package, writes the repaired update files to `boot-test/title-update/tu9` and the compatibility copy `boot-test/title-update/tu9-altpatch`, and copies `default.xexp` into `boot-test/assets/`. Both update folders receive the valid RPF6 `patch0_xenon.rpf` from the sister package. The helper verifies every written file and rejects an output `patch0_xenon.rpf` without an RPF6 header. Add `--check-only` to verify without writing files. The manual steps above remain valid. The release GUI and repository GUI can read `default.xexp` directly from the raw `tu00000001_00000000` package; this helper is for the manual command-line setup and for the repaired `title-update/tu9` and `title-update/tu9-altpatch` folders used to run the game with TU9.
 
 ## Build from source
 
