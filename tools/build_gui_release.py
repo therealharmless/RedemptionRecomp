@@ -5,6 +5,10 @@ project (Clang, Ninja, CMake, ReXGlue SDK), the MSVC/Windows SDK headers,
 libraries, and runtime DLLs needed by Clang and the link, and the project
 template. Users do not need Visual Studio installed.
 
+It also stages the patched Release and RelWithDebInfo Xenos modules built with
+tools\\build_xenos_patch.ps1, so builds from the ZIP get the Xenos performance
+fixes and the optional HD textures and texture dump options.
+
 This build script itself reads the Microsoft headers, libraries, and
 redistributable runtime DLLs from the Visual Studio Build Tools and Windows SDK
 installed on the build machine.
@@ -15,6 +19,7 @@ Run from the repository root:
 
 from __future__ import annotations
 
+import argparse
 import hashlib
 import os
 import shutil
@@ -32,6 +37,14 @@ STAGE = WORK / "stage"
 ZIP_NAME = "RedemptionRecomp-GUI-win-amd64.zip"
 GUI_NAME = "RedemptionRecomp-GUI"
 ICON_FILE = TOOLS / "revolver.ico"
+XENOS_MODULES = {
+    "Release": "rexgpu-xenos-d3d12.dll",
+    "RelWithDebInfo": "rexgpu-xenos-d3d12rd.dll",
+}
+XENOS_OUTPUT_DIRS = (
+    BOOT / "out" / "build" / "win-amd64",
+    BOOT / "logs" / "rexglue-src" / "out" / "win-amd64",
+)
 MSVC_VERSION = os.environ.get("MSVC_VERSION", "14.52.37025")
 WINSDK_VERSION = os.environ.get("WINSDK_VERSION", "10.0.28000.0")
 VS_BUILD_TOOLS = Path(
@@ -97,7 +110,25 @@ How to use
 7. In the game, press F5 to open the mod menu. The Display tab controls VSync,
    the experimental Unlock FPS limit toggle (off by default), and a host FPS
    cap (0 means no cap). The unlock option can go above 60 FPS only with VSync
-   off. Changes save to RedemptionRecomp.toml beside the executable.
+   off.    Changes save to RedemptionRecomp.toml beside the executable.
+
+The package includes the patched Xenos graphics modules for Release and
+RelWithDebInfo. The build copies the matching patched module beside the
+compiled executable, so the Xenos performance fixes, HD textures, and texture
+dump are ready without an extra patch step. See "HD textures (optional)"
+below.
+
+HD textures (optional)
+----------------------
+HD textures are off by default. To replace title textures, put
+<16 hex digits>.dds files in the textures\\hd folder beside the compiled game
+executable, then tick "HD textures (optional)" in the F5 mod menu Textures tab,
+or start the game with --gpu.xenos.hd_textures=true. In the same tab, tick
+"Dump title textures (optional)" to write each replaceable title texture to
+textures\\dump. The dump file name is the texture hash to use for a
+replacement. A replacement must use the same DDS format as the title texture,
+have power-of-two width and height, and be larger in at least one side. Other
+textures keep the title texture.
 
 Release or RelWithDebInfo?
 --------------------------
@@ -115,7 +146,7 @@ Display options.
 The compiled executable is written to:
   work\\out\\build\\win-amd64\\Release\\RedemptionRecomp.exe
   work\\out\\build\\win-amd64\\RelWithDebInfo\\RedemptionRecomp.exe
-The GUI copies the needed Microsoft runtime DLLs beside the executable.
+The GUI copies the needed Microsoft runtime DLLs beside the executable. The build copies the bundled Xenos module beside it too.
 
 The GUI copies the project template to the selected work folder (default:
 work) and does not change the files in this package. The first build can take
@@ -145,6 +176,66 @@ def copy_file(source: Path, destination: Path) -> None:
         raise FileNotFoundError(f"Missing release input: {source}")
     destination.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy2(source, destination)
+
+
+def sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def find_xenos_module(config: str, override: str) -> Path:
+    name = XENOS_MODULES[config]
+    stock = TOOLS / "rexglue-sdk" / "win-amd64" / "bin" / name
+    stock_digest = sha256_file(stock) if stock.is_file() else None
+    if override:
+        candidates = [Path(override).expanduser().resolve()]
+    else:
+        candidates = [base / config / name for base in XENOS_OUTPUT_DIRS]
+    existing = [path for path in candidates if path.is_file()]
+    if not existing:
+        searched = ", ".join(str(path) for path in candidates)
+        raise FileNotFoundError(
+            f"Missing patched {config} Xenos module {name}. Searched: {searched}. "
+            f"Run tools\\build_xenos_patch.ps1 -Config {config} first."
+        )
+    for candidate in existing:
+        digest = sha256_file(candidate)
+        if stock_digest is not None and digest == stock_digest:
+            if override:
+                raise RuntimeError(
+                    f"{candidate} is the stock Xenos module, not the patched module. "
+                    f"Run tools\\build_xenos_patch.ps1 -Config {config} first."
+                )
+            continue
+        if b"hd_textures" not in candidate.read_bytes():
+            raise RuntimeError(
+                f"{candidate} is not a current patched Xenos module (no HD textures "
+                f"option). Run tools\\build_xenos_patch.ps1 -Config {config} first."
+            )
+        return candidate
+    raise RuntimeError(
+        f"Only stock {config} Xenos modules were found. "
+        f"Run tools\\build_xenos_patch.ps1 -Config {config} first."
+    )
+
+
+def stage_xenos_modules(args: argparse.Namespace) -> None:
+    destination_bin = STAGE / "tools" / "rexglue-sdk" / "win-amd64" / "bin"
+    overrides = {
+        "Release": args.xenos_release_dll,
+        "RelWithDebInfo": args.xenos_relwithdebinfo_dll,
+    }
+    for config, name in XENOS_MODULES.items():
+        source = find_xenos_module(config, overrides[config])
+        destination = destination_bin / name
+        copy_file(source, destination)
+        log(
+            f"Staged patched {config} Xenos module: {name} "
+            f"({destination.stat().st_size} bytes, SHA-256 {sha256_file(destination)})"
+        )
 
 
 def prepare_pyinstaller() -> dict[str, str]:
@@ -372,7 +463,29 @@ def write_zip() -> Path:
     return zip_path
 
 
-def main() -> int:
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument(
+        "--xenos-release-dll",
+        default="",
+        help=(
+            "Patched Release rexgpu-xenos-d3d12.dll to bundle. Default: "
+            "boot-test/out/build/win-amd64/Release or the rexglue-src build output."
+        ),
+    )
+    parser.add_argument(
+        "--xenos-relwithdebinfo-dll",
+        default="",
+        help=(
+            "Patched RelWithDebInfo rexgpu-xenos-d3d12rd.dll to bundle. Default: "
+            "boot-test/out/build/win-amd64/RelWithDebInfo or the rexglue-src build output."
+        ),
+    )
+    return parser.parse_args(argv)
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = parse_args(argv)
     if STAGE.exists():
         shutil.rmtree(STAGE)
     STAGE.mkdir(parents=True, exist_ok=True)
@@ -382,6 +495,7 @@ def main() -> int:
     stage_clang()
     stage_sdk_and_ninja()
     stage_portable_sysroot()
+    stage_xenos_modules(args)
     stage_template_and_docs()
 
     zip_path = write_zip()

@@ -16,7 +16,7 @@ Download `RedemptionRecomp-GUI-win-amd64.zip` from the [Releases page](https://g
 
 The launcher window has a Red Dead themed side bar and five pages: **Build**, **Game Files**, **Build Options**, **Log**, and **Help**. Use the mouse, or the keyboard: **Up**/**Down** change page, **Enter** starts the build, **Esc** goes back or closes the window, and **Ctrl+Enter** starts a build from any page. The **Log** page can copy or save the build log, and the **Help** page checks the bundled tools.
 
-The package includes CMake, Clang, Ninja, the ReXGlue SDK, the needed C++ and Windows SDK headers and libraries, and runtime DLLs. It does not include game files. The build goes into the `work` folder beside the executable, and the GUI copies the needed Microsoft runtime DLLs beside the compiled executable. The first build can take a few minutes.
+The package includes CMake, Clang, Ninja, the ReXGlue SDK, the needed C++ and Windows SDK headers and libraries, and runtime DLLs. It also includes the patched Release and RelWithDebInfo Xenos graphics modules. The build copies the matching patched module beside the compiled executable, so the Xenos performance fixes, HD textures, and texture dump work without an extra step. It does not include game files. The build goes into the `work` folder beside the executable, and the GUI copies the needed Microsoft runtime DLLs beside the compiled executable. The first build can take a few minutes.
 
 If you prefer to build from source, see [Build from source](#build-from-source) below.
 
@@ -27,7 +27,7 @@ Both choices build the same source code, optimizations, 60 FPS hook, and Xenos f
 - **Release** is for normal use and play. It is the default choice in the release GUI and `tools\play.ps1`. It writes smaller files without debug information. ReXGlue leaves out performance counters in this build, so `--perf.counters_csv` and `--perf.exit_after_seconds` do not work.
 - **RelWithDebInfo** is for performance tests and troubleshooting. It is an optimized build that keeps debug information, which helps debugging tools show function names and source lines. ReXGlue keeps its performance counters, so `--perf.counters_csv` and `--perf.exit_after_seconds` work. The output files are larger. The town performance test uses this build by default.
 
-When you apply the optional Xenos patch, use the matching module name: `rexgpu-xenos-d3d12.dll` for Release and `rexgpu-xenos-d3d12rd.dll` for RelWithDebInfo.
+The release ZIP bundles the patched modules for both choices. For source builds, when you apply the optional Xenos patch, use the matching module name: `rexgpu-xenos-d3d12.dll` for Release and `rexgpu-xenos-d3d12rd.dll` for RelWithDebInfo.
 
 The repository also has a Debug build option for development. It runs slower and needs the Visual Studio setup. The release GUI does not offer it.
 
@@ -108,11 +108,11 @@ On PowerShell, use `. .\tools\env.ps1` instead of `source tools/env.sh`. On Comm
 
 ## Build the release ZIP
 
-To build the release package yourself, run `python tools\build_gui_release.py`. It builds `dist/RedemptionRecomp-GUI-win-amd64.zip` with the frozen `RedemptionRecomp-GUI.exe`, the minimal Clang, Ninja, CMake, and ReXGlue SDK files, the project template, and a short usage README. It also bundles a small subset of the Microsoft C++ headers, Windows SDK headers and libraries, and redistributable runtime DLLs from the build machine, so the EXE can compile without Visual Studio installed. Users extract the ZIP, run the EXE, select their game folder or game ISO, optional `default.xexp` or raw `tu00000001_00000000` package, and optional DLC folder, choose Release or RelWithDebInfo, and click **Test compilation**; the build goes into a `work` folder beside the EXE, the runtime DLLs are copied beside the compiled executable, and any selected DLC metadata is added to its `user` folder. The build script needs Visual Studio Build Tools and the Windows SDK on the packaging machine to collect those files. Debug builds still need the developer Visual Studio setup. The ZIP is not tracked by Git.
+To build the release package yourself, run `python tools\build_gui_release.py`. It builds `dist/RedemptionRecomp-GUI-win-amd64.zip` with the frozen `RedemptionRecomp-GUI.exe`, the minimal Clang, Ninja, CMake, and ReXGlue SDK files, the project template, and a short usage README. It also bundles a small subset of the Microsoft C++ headers, Windows SDK headers and libraries, and redistributable runtime DLLs from the build machine, so the EXE can compile without Visual Studio installed. Users extract the ZIP, run the EXE, select their game folder or game ISO, optional `default.xexp` or raw `tu00000001_00000000` package, and optional DLC folder, choose Release or RelWithDebInfo, and click **Test compilation**; the build goes into a `work` folder beside the EXE, the runtime DLLs are copied beside the compiled executable, and any selected DLC metadata is added to its `user` folder. The build script stages the patched Release and RelWithDebInfo Xenos modules (`rexgpu-xenos-d3d12.dll` and `rexgpu-xenos-d3d12rd.dll`) over the stock SDK modules. It looks for them in `boot-test\out\build\win-amd64\<Config>` and the `boot-test\logs\rexglue-src` SDK build output, rejects stock modules or modules without the HD textures option, and stops if a module is missing; pass `--xenos-release-dll` or `--xenos-relwithdebinfo-dll` to use another copy. Build the modules first with `tools\build_xenos_patch.ps1`. The build script needs Visual Studio Build Tools and the Windows SDK on the packaging machine to collect the Microsoft files. Debug builds still need the developer Visual Studio setup. The ZIP is not tracked by Git.
 
 ## Xenos performance patch (optional)
 
-`patches/rexglue-sdk-0.16.1-rdr1-xenos-opt.patch` changes 27 files under ReXGlue 0.16.1 `src/gpu/xenos` (1,846 insertions, 78 deletions), including 5 new host-shader wrappers for direct full resolve. It adds render-target update, pipeline state and shader constant fast paths, state-register change tracking, vertex fetch and texture cache work reduction, shared memory upload improvements, direct host full resolve for converting render-target resolves, and the optional HD textures option with texture dump (see below). It keeps CPU-written shared memory pages valid across frames (`gpu.xenos.clear_memory_page_state=false`, as in Xenia) and invalidates only the pages a CPU write touches (`gpu.xenos.exact_write_invalidation=true`). The stock ReXGlue 0.16.1 runtime DLLs still work; only `rexgpu-xenos-d3d12.dll` (or `rexgpu-xenos-d3d12rd.dll` for RelWithDebInfo) needs replacement.
+`patches/rexglue-sdk-0.16.1-rdr1-xenos-opt.patch` changes 27 files under ReXGlue 0.16.1 `src/gpu/xenos` (1,846 insertions, 78 deletions), including 5 new host-shader wrappers for direct full resolve. It adds render-target update, pipeline state and shader constant fast paths, state-register change tracking, vertex fetch and texture cache work reduction, shared memory upload improvements, direct host full resolve for converting render-target resolves, and the optional HD textures option with texture dump (see below). It keeps CPU-written shared memory pages valid across frames (`gpu.xenos.clear_memory_page_state=false`, as in Xenia) and invalidates only the pages a CPU write touches (`gpu.xenos.exact_write_invalidation=true`). The GUI release ZIP includes the patched modules for both build choices. Source builds use the stock ReXGlue 0.16.1 runtime DLLs without the patch; the stock DLLs still work, and only `rexgpu-xenos-d3d12.dll` (or `rexgpu-xenos-d3d12rd.dll` for RelWithDebInfo) needs replacement.
 
 To build the patched DLL from a full ReXGlue v0.16.1 source checkout:
 
@@ -124,7 +124,7 @@ The SDK checkout must have all Git submodules initialized (`git -C <sdk> submodu
 
 ## HD textures (optional)
 
-The patched Xenos module has an optional HD texture option. It is off by default. With the option off, the game does not read any HD texture files and runs as before. The option needs the patched `rexgpu-xenos-d3d12.dll`; the stock DLL ignores it.
+The patched Xenos module has an optional HD texture option. It is off by default. With the option off, the game does not read any HD texture files and runs as before. The option needs a patched Xenos module; the stock DLL ignores it. The GUI release ZIP bundles the patched Release and RelWithDebInfo modules, so ZIP builds have this option.
 
 To turn it on for one run, use `--gpu.xenos.hd_textures=true` on the command line, or set `gpu.xenos.hd_textures` in the F4 settings overlay, or tick **HD textures (optional)** in the **Textures** tab of the F5 mod menu.
 
@@ -167,7 +167,7 @@ out/build/win-amd64/Release/RedemptionRecomp.exe \
   --hid.mnk_mouse=true
 ```
 
-`--runtime.title_memory_mb=0` removes the default 480 MiB title memory cap. `--hid.mnk_mode=true` makes the keyboard act as an Xbox controller. Hold keys for about 0.5 to 0.7 seconds: `Return` is Start, `Space` is A, and `Backspace` is B. `W` or `Up` moves forward. `--hid.mnk_mouse=true` makes mouse motion turn the camera. Remove `--title.update_root=title-update/tu9-altpatch` when running without TU9. To use the latest patched graphics module with the Release build, run `tools\build_xenos_patch.ps1` with `-Config Release` first.
+`--runtime.title_memory_mb=0` removes the default 480 MiB title memory cap. `--hid.mnk_mode=true` makes the keyboard act as an Xbox controller. Hold keys for about 0.5 to 0.7 seconds: `Return` is Start, `Space` is A, and `Backspace` is B. `W` or `Up` moves forward. `--hid.mnk_mouse=true` makes mouse motion turn the camera. Remove `--title.update_root=title-update/tu9-altpatch` when running without TU9. For a source build, to use the latest patched graphics module with the Release build, run `tools\build_xenos_patch.ps1` with `-Config Release` first. The release ZIP already includes the patched module.
 
 For the tested launcher and input preset:
 
