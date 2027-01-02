@@ -1,6 +1,8 @@
 # RedemptionRecomp
 
-Recompilation project for the Xbox 360 release of Red Dead Redemption with ReXGlue 0.16.1. It translates the game executable to C++, builds a Windows executable, and runs the game on a PC. The current TU9 build reaches the title screen, main menu, intro, and Armadillo Station town at 60 FPS with keyboard and mouse input. It is an early build, not a complete port.
+RedemptionRecomp is an early recompilation project and boot-and-play test for the Xbox 360 release of Red Dead Redemption. It requires your own legally obtained game files and Title Update 9. It is not a complete game port.
+
+It uses ReXGlue 0.16.1 to translate the game executable to C++, build a Windows executable, and run the game on a PC. The current TU9 build reaches the title screen, main menu, intro, and Armadillo Station town at 60 FPS with keyboard and mouse input.
 
 See `boot-test/RESULTS.md` for the full results, `RELEASE_NOTES.md` for the v1.1.2 stable release notes, and `boot-test/INPUTS.md` for input records. The project is under the BSD 3-Clause License; see `LICENSE` and `PROVENANCE.md` for scope and clean-room notes.
 
