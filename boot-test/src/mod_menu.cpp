@@ -10,13 +10,16 @@
 
 #include <imgui.h>
 
+#include <rex/app/app.h>
 #include <rex/logging/log_category.h>
 #include <rex/result.h>
+#include <rex/setting.h>
 #include <rex/settings_registry.h>
 #include <rex/ui/dialog.h>
 #include <rex/ui/ui_system.h>
 
 #include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 #include <iterator>
 #include <memory>
@@ -37,6 +40,18 @@ namespace {
 using mod_natives::F32;
 
 constexpr int kMaxMoney = 999999;
+
+class ModMenuSettings final : public rex::SettingOwner {
+ public:
+  ModMenuSettings() : SettingOwner("mod_menu") {}
+  REX_SETTING(bool, fps_unlock, false,
+              "Unlock framerates above 60 FPS with VSync off (experimental)");
+};
+
+ModMenuSettings& GetModMenuSettings() {
+  static ModMenuSettings settings;
+  return settings;
+}
 
 struct WeaponEntry {
   const char* name;
@@ -161,6 +176,17 @@ void StoreMoney(bool has_money, int money) {
   std::lock_guard<std::mutex> lock(state.mutex);
   state.has_money = has_money;
   state.money = money;
+}
+
+// Stores Display tab changes in the app config file beside the executable.
+void SetDisplayStatus(const std::string& text) {
+  std::string message = text;
+  if (auto status = rex::app::SaveSettings(); !status) {
+    REXLOG_WARN("ModMenu: could not save display settings: {}",
+                status.error().GetDescription());
+    message += " (not saved)";
+  }
+  SetStatus(message);
 }
 
 // Guest-thread helpers.
@@ -511,6 +537,9 @@ class ModMenuOverlay final : public rex::ui::DialogBase {
       case 4:
         DrawTextures();
         break;
+      case 5:
+        DrawDisplay();
+        break;
       default:
         DrawSystem();
         break;
@@ -535,9 +564,9 @@ class ModMenuOverlay final : public rex::ui::DialogBase {
   void OnShow() override { QueueRefresh(); }
 
  private:
-  static constexpr int kCategoryCount = 6;
+  static constexpr int kCategoryCount = 7;
   static constexpr const char* kCategories[kCategoryCount] = {
-      "Money", "Stats", "Weapons", "Horses", "Textures", "System"};
+      "Money", "Stats", "Weapons", "Horses", "Textures", "Display", "System"};
 
   void DrawMoney() {
     ImGui::TextUnformatted("Money");
@@ -758,6 +787,80 @@ class ModMenuOverlay final : public rex::ui::DialogBase {
         "the F4 settings overlay.");
   }
 
+  void DrawDisplay() {
+    ImGui::TextUnformatted("Display");
+    ImGui::Separator();
+    rex::ISettingsRegistry& registry = REX_SETTINGS();
+
+    const auto vsync_setting = registry.Find("gpu.vsync");
+    if (vsync_setting) {
+      bool vsync = (*vsync_setting)->GetText() == "true";
+      if (ImGui::Checkbox("VSync", &vsync)) {
+        if (auto status = registry.SetText("gpu.vsync", vsync ? "true" : "false"); !status) {
+          SetStatus(std::string("Could not change VSync: ") + status.error().message);
+        } else {
+          SetDisplayStatus(vsync ? "VSync on" : "VSync off (tearing allowed)");
+        }
+      }
+      ImGui::Text("VSync: %s", (*vsync_setting)->GetText() == "true" ? "On (default)" : "Off");
+    } else {
+      ImGui::TextWrapped(
+          "The VSync setting is not ready yet. Reopen this menu after the "
+          "graphics module has started.");
+    }
+
+    ImGui::Spacing();
+    auto& unlock_setting = GetModMenuSettings().fps_unlock;
+    bool unlock = unlock_setting.Get();
+    if (ImGui::Checkbox("Unlock FPS limit (experimental)", &unlock)) {
+      if (auto status = unlock_setting.Set(unlock); !status) {
+        SetStatus(std::string("Could not change FPS unlock: ") + status.error().message);
+      } else {
+        SetDisplayStatus(unlock ? "FPS limit unlocked (turn VSync off to exceed 60 FPS)"
+                                : "FPS limit locked to 60 FPS");
+      }
+    }
+    ImGui::Text("FPS unlock: %s", unlock ? "On" : "Off (default 60 FPS target)");
+
+    ImGui::Spacing();
+    const auto limit_setting = registry.Find("gpu.frame_limit");
+    if (limit_setting) {
+      if (!fps_cap_loaded_) {
+        fps_cap_ = std::strtod((*limit_setting)->GetText().c_str(), nullptr);
+        fps_cap_loaded_ = true;
+      }
+      ImGui::SetNextItemWidth(160.0f);
+      ImGui::InputDouble("FPS cap (0 = off)", &fps_cap_, 0.0, 0.0, "%.0f");
+      if (fps_cap_ < 0.0) fps_cap_ = 0.0;
+      if (fps_cap_ > 1000.0) fps_cap_ = 1000.0;
+      if (ImGui::Button("Apply FPS cap", ImVec2(160.0f, 0.0f))) {
+        char buffer[32];
+        std::snprintf(buffer, sizeof(buffer), "%.0f", fps_cap_);
+        if (auto status = registry.SetText("gpu.frame_limit", buffer); !status) {
+          SetStatus(std::string("Could not set FPS cap: ") + status.error().message);
+        } else {
+          char message[64];
+          if (fps_cap_ > 0.0) {
+            std::snprintf(message, sizeof(message), "FPS cap set to %.0f", fps_cap_);
+          } else {
+            std::snprintf(message, sizeof(message), "FPS cap off (no host limit)");
+          }
+          SetDisplayStatus(message);
+        }
+      }
+      ImGui::Text("Host FPS cap: %s", (*limit_setting)->GetText().c_str());
+    }
+
+    ImGui::Spacing();
+    ImGui::TextWrapped(
+        "VSync on waits for vertical blank. VSync off allows tearing and variable "
+        "refresh rate. The default 60 FPS mode stays on. Unlock FPS limit also skips "
+        "the game's frame wait loop (the second part of the community Unlock FPS "
+        "patch), so frames can go above 60 FPS when VSync is off. The host FPS cap "
+        "limits presents on top of these settings; 0 means no host limit. These "
+        "settings save automatically and load on the next launch.");
+  }
+
   void DrawSystem() {
     ImGui::TextUnformatted("System");
     ImGui::Separator();
@@ -780,6 +883,8 @@ class ModMenuOverlay final : public rex::ui::DialogBase {
   int horse_type_index_ = 0;
   float honor_value_ = 100.0f;
   float fame_value_ = 1000.0f;
+  double fps_cap_ = 0.0;
+  bool fps_cap_loaded_ = false;
   bool invulnerable_ = false;
   bool unkillable_ = false;
   bool infinite_deadeye_ = false;
@@ -791,6 +896,15 @@ std::unique_ptr<rex::ui::IDialog> CreateModMenu(rex::ui::IUISystem&) {
 }
 
 }  // namespace
+
+namespace mod_menu {
+rex::Result<void> RegisterModMenuSettings(rex::SettingsRegistry& registry) {
+  return registry.Register(GetModMenuSettings());
+}
+bool GetFpsUnlockEnabled() {
+  return GetModMenuSettings().fps_unlock.Get();
+}
+}  // namespace mod_menu
 
 rex::Result<void> RegisterModMenu(rex::ui::IUISystem& ui) {
   static constexpr rex::ui::OverlayConfig kOverlays[] = {

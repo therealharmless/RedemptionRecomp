@@ -4,6 +4,7 @@
 #include <rex/ppc/midasm.h>
 
 #include "generated/default/RedemptionRecomp_funcs.h"
+#include "mod_menu.h"
 #include "mod_natives.h"
 
 #ifdef _WIN32
@@ -38,6 +39,22 @@ REX_MIDASM_HOOK(SetSwapTarget60, (PPCContext& ctx, PPCRegister& r11)) {
   mod_natives::PumpGuestActions(ctx);
 }
 REX_MIDASM_AT(SetSwapTarget60, 0x82C1F5BC, after, ctx, r11);
+
+// The community Unlock FPS patch also replaces the `beq cr6,0x823c5798` at
+// 0x823C5784 with `b 0x823C57CC`. That skips every KeDelayExecutionThread wait
+// in sub_823C5768, which unlocks framerates above 60 FPS when VSync is off.
+// Skipping Sleep(0) on every guest thread also makes the input polling thread
+// spin and post SDL_PumpEvents tasks faster than the UI thread can drain them,
+// which starves overlay input. Skip only the game's 15 ms frame-limiter sleep
+// call in sub_823569C8 (return address 0x82356C04); other threads keep their
+// Sleep(0) yields.
+REX_MIDASM_BRANCH(FpsUnlockSkipFrameWait, (PPCContext& ctx)) {
+  if (!mod_menu::GetFpsUnlockEnabled()) {
+    return false;
+  }
+  return (ctx.lr & 0xFFFFFFFFu) == 0x82356C04u;
+}
+REX_MIDASM_AT(FpsUnlockSkipFrameWait, 0x823C5784, before, 0x823C57CC, ctx);
 
 // Capture the main script stat arrays from SAVE_MANAGER_REGISTER_STATS
 // (0x82425820): arg0 is &Global_34581[0], the float stat array where stat 0 is

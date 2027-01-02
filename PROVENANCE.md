@@ -63,8 +63,16 @@ The swap-target value used by the `SetSwapTarget60` host hook is the same
 one-byte change published in the community Xenia RDR1 "Unlock FPS" patch
 (`0x82C1F5BF`: `2` to `1`). The hook code in
 `boot-test/src/RedemptionRecomp_hooks.cpp` is original project code; no Xenia
-source code is copied. The hook is compiled into the user's private generated
-build and is not a game asset.
+source code is copied. The optional F5 Display tab `FpsUnlockSkipFrameWait`
+hook uses the same branch target as the patch's second change (`0x823C5784` to a
+branch to `0x823C57CC`, bytes `0x48000048`), but applies it only to the game's
+15 ms frame-limiter sleep call at `0x82356C04`. Other `Sleep(0)` yields stay in
+place so the input thread does not starve the UI thread. The option is off by
+default. The Display tab saves its options
+through the existing ReXGlue settings config (`mod_menu.fps_unlock` plus the
+existing `gpu.vsync` and `gpu.frame_limit` keys); no new third-party code is
+used. The hooks are compiled into the user's private generated build and are not
+game assets.
 
 ## License scope
 

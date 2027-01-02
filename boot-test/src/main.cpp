@@ -9,6 +9,13 @@ class RedemptionrecompApp : public rex::app::TitleApp {
  public:
   RedemptionrecompApp() : TitleApp("RedemptionRecomp", GetRecompiledModule()) {}
 
+  rex::Result<void> OnConfigure(rex::SettingsRegistry& settings) override {
+    if (auto status = mod_menu::RegisterModMenuSettings(settings); !status) {
+      return status;
+    }
+    return TitleApp::OnConfigure(settings);
+  }
+
   rex::Result<void> OnInit() override { return RegisterModMenu(GetUI()); }
 };
 
